@@ -76,6 +76,16 @@ const Products: React.FC = () => {
     [PRODUCTS, searchQuery]
   );
 
+  const categoryCounts = useMemo(
+    () =>
+      Categories.reduce<Record<string, number>>((acc, category) => {
+        acc[category] =
+          category === 'All' ? PRODUCTS.length : PRODUCTS.filter((product) => product.category === category).length;
+        return acc;
+      }, {}),
+    [PRODUCTS]
+  );
+
   // Animate visible cards aligned to the fetched list
   useEffect(() => {
     const timers: number[] = [];
@@ -160,7 +170,12 @@ const Products: React.FC = () => {
         {/* PRODUCTS LAYOUT */}
         <div className="products-layout">
           {/* SIDEBAR */}
-          <Sidebar />
+          <Sidebar
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            counts={categoryCounts}
+          />
+
 
           {/* PRODUCT GRID */}
           <div className={`product-grid ${filteredProducts.length === 1 ? 'single' : ''}`}>

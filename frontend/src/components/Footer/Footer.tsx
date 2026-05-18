@@ -15,37 +15,15 @@ const Footer: React.FC = () => {
         <div className="footer-col">
           <h5>Products</h5>
           <ul>
-            <li><a href="/">Server Boards</a></li>
-            <li><a href="/">Workstation Boards</a></li>
-            <li><a href="/">GPU Systems</a></li>
-            <li><a href="/">Storage Servers</a></li>
-          </ul>
-        </div>
-        <div className="footer-col">
-          <h5>Company</h5>
-          <ul>
-            <li><a href="/">About Us</a></li>
-            <li><a href="/">Blog</a></li>
-            <li><a href="/">Careers</a></li>
-            <li><a href="/">Press</a></li>
-          </ul>
-        </div>
-        <div className="footer-col">
-          <h5>Support</h5>
-          <ul>
-            <li><a href="/">Documentation</a></li>
-            <li><a href="/">Contact Sales</a></li>
-            <li><a href="/">Technical Support</a></li>
-            <li><a href="/">Community</a></li>
+            <li><a href="/products/server-boards">Server Boards</a></li>
+            <li><a href="/products/workstation-boards">Workstation Boards</a></li>
+            <li><a href="/products/gpu-systems">GPU Systems</a></li>
+            <li><a href="/products/storage-servers">Storage Servers</a></li>
           </ul>
         </div>
       </div>
       <div className="footer-bottom">
-        <span>&copy; 2024 Tyrone Validation. All rights reserved.</span>
-        <div style={{ display: 'flex', gap: '24px' }}>
-          <a href="/">Privacy Policy</a>
-          <a href="/">Terms of Service</a>
-        </div>
+        <span>&copy; 2026 Tyrone Validation. All rights reserved.</span>
       </div>
     </footer>
   );
