@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tyrone validation</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+
+  :root {
+    --red:       #ED3833;
+    --red-light: rgba(237,56,51,0.08);
+    --red-mid:   rgba(237,56,51,0.18);
+    --blue:      #1face2;
+    --blue-light:rgba(31,172,226,0.09);
+    --blue-mid:  rgba(31,172,226,0.2);
+    --navy:      #0F133A;
+    --navy-light:rgba(15,19,58,0.06);
+    --navy-mid:  rgba(15,19,58,0.12);
+
+    --bg:        #F4F5F8;
+    --surface:   #FFFFFF;
+    --surface2:  #F0F1F5;
+    --surface3:  #E8E9EF;
+    --border:    rgba(15,19,58,0.1);
+    --border-strong: rgba(15,19,58,0.18);
+
+    --text:      #0F133A;
+    --text-mid:  #3A3F6E;
+    --text-muted:#6B709A;
+    --text-dim:  #9CA1C4;
+
+    --shadow-sm: 0 1px 3px rgba(15,19,58,0.07), 0 1px 2px rgba(15,19,58,0.05);
+    --shadow-md: 0 4px 16px rgba(15,19,58,0.09), 0 2px 6px rgba(15,19,58,0.06);
+    --shadow-lg: 0 12px 40px rgba(15,19,58,0.12), 0 4px 12px rgba(15,19,58,0.07);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  /* ─── TOPBAR ─────────────────────────── */
+  .topbar {
+    background: var(--navy);
+    padding: 7px 0;
+  }
+  .topbar-inner {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 0 36px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: rgba(255,255,255,0.55);
+    letter-spacing: 0.04em;
+  }
+  .topbar-links { display:flex; gap:24px; }
+  .topbar-links a { color: rgba(255,255,255,0.55); text-decoration:none; transition:color 0.2s; }
+  .topbar-links a:hover { color:#fff; }
+  .topbar-right { display:flex; align-items:center; gap:6px; }
+  .topbar-right span { color:rgba(255,255,255,0.3); }
+
+  
+
+  /* ─── BREADCRUMB ─────────────────────── */
+  .breadcrumb {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 14px 36px;
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .breadcrumb a { color: var(--text-dim); text-decoration:none; transition:color 0.15s; }
+  .breadcrumb a:hover { color: var(--red); }
+  .breadcrumb .sep { color: var(--text-dim); opacity:0.4; }
+  .breadcrumb .current { color: var(--text-mid); font-weight:500; }
+
+  /* ─── HERO ───────────────────────────── */
+  .hero {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  /* Decorative diagonal stripe */
+  .hero::before {
+    content:'';
+    position:absolute;
+    top:0; right:0;
+    width:420px; height:100%;
+    background: linear-gradient(135deg, transparent 40%, rgba(31,172,226,0.04) 100%);
+    pointer-events:none;
+  }
+  /* Large ghost text */
+  .hero::after {
+    content:'731A';
+    position:absolute;
+    bottom:-30px; right:20px;
+    font-family:'Syne',sans-serif;
+    font-size:180px;
+    font-weight:800;
+    color: var(--navy);
+    opacity:0.03;
+    letter-spacing:-8px;
+    pointer-events:none;
+    user-select:none;
+  }
+
+  .hero-inner {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 44px 36px 52px;
+    display: grid;
+    grid-template-columns: 460px 1fr;
+    gap: 56px;
+    align-items: start;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* IMAGE PANEL */
+  .img-main {
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    aspect-ratio: 4/3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+    transition: box-shadow 0.3s;
+  }
+  .img-main:hover { box-shadow: var(--shadow-lg); }
+  .img-main svg { width: 200px; }
+  .img-main img { width: 100%; height: 100%; object-fit: contain; }
+  .badge-3d {
+    position: absolute;
+    top:14px; right:14px;
+    background: var(--blue);
+    color:#fff;
+    font-size: 9px;
+    font-weight:700;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+    padding: 4px 10px;
+    border-radius:2px;
+  }
+  .img-thumbs { display:flex; gap:8px; margin-top:10px; }
+  .img-thumb {
+    width:58px; height:58px;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 6px;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:10px;
+    font-family:'JetBrains Mono',monospace;
+    color: var(--text-dim);
+    font-weight:500;
+    transition: all 0.2s;
+    box-shadow: var(--shadow-sm);
+  }
+  .img-thumb:hover { border-color: var(--blue); color: var(--blue); }
+  .img-thumb.active { border-color: var(--red); color: var(--red); background: var(--red-light); }
+
+  /* RIGHT INFO */
+  .product-eyebrow {
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    background: var(--red-light);
+    border: 1px solid rgba(237,56,51,0.22);
+    padding: 4px 12px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--red);
+    margin-bottom: 14px;
+  }
+  .product-eyebrow::before {
+    content:'';
+    width:6px; height:6px;
+    background:var(--red);
+    border-radius:50%;
+    animation: blink 2s infinite;
+  }
+  @keyframes blink {
+    0%,100%{opacity:1} 50%{opacity:0.3}
+  }
+  .product-title {
+    font-family:'Syne',sans-serif;
+    font-size:38px;
+    font-weight:800;
+    line-height:1.05;
+    letter-spacing:-0.5px;
+    color: var(--navy);
+    margin-bottom:10px;
+  }
+  .product-sub {
+    font-size:13.5px;
+    color: var(--text-muted);
+    margin-bottom:28px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-weight:400;
+  }
+  .product-sub::before {
+    content:'';
+    width:28px; height:2px;
+    background: var(--red);
+    flex-shrink:0;
+  }
+
+  /* DETAIL CARDS */
+  .detail-block {
+    border: 1.5px solid var(--border);
+    border-radius:8px;
+    overflow:hidden;
+    margin-bottom:16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .detail-block-head {
+    padding:10px 16px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:10px;
+    font-weight:700;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+  }
+  .head-red { background: var(--red-light); color: var(--red); border-bottom:1px solid rgba(237,56,51,0.15); }
+  .head-blue { background: var(--blue-light); color: var(--blue); border-bottom:1px solid rgba(31,172,226,0.15); }
+  .detail-block-body { padding:14px 16px; background:var(--surface); }
+
+  .app-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip {
+    background: var(--navy-light);
+    border: 1px solid var(--border);
+    color: var(--text-mid);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size:11.5px;
+    font-weight:500;
+    transition: all 0.2s;
+  }
+  .chip:hover { background: var(--navy-mid); color: var(--navy); }
+
+  .feat-list { list-style:none; display:flex; flex-direction:column; gap:7px; }
+  .feat-list li {
+    font-size:12.5px;
+    color: var(--text-mid);
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    line-height:1.5;
+  }
+  .feat-list li::before {
+    content:'›';
+    color: var(--blue);
+    font-weight:700;
+    font-size:16px;
+    line-height:1.1;
+    flex-shrink:0;
+  }
+
+  .meta-tags { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:22px; }
+  .meta-tag {
+    font-family:'JetBrains Mono',monospace;
+    font-size:10px;
+    font-weight:500;
+    color: var(--text-muted);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius:3px;
+  }
+
+  .hero-ctas { display:flex; gap:10px; flex-wrap:wrap; }
+  .btn-primary {
+    background: var(--red);
+    color: #fff;
+    border: none;
+    padding: 12px 26px;
+    font-family:'DM Sans',sans-serif;
+    font-size:13px;
+    font-weight:700;
+    letter-spacing:0.04em;
+    cursor:pointer;
+    border-radius:5px;
+    transition: all 0.2s;
+    box-shadow: 0 4px 14px rgba(237,56,51,0.3);
+    display:flex; align-items:center; gap:8px;
+  }
+  .btn-primary:hover { background: #c72d28; box-shadow: 0 6px 20px rgba(237,56,51,0.38); transform:translateY(-1px); }
+  .btn-blue {
+    background: var(--blue);
+    color: #fff;
+    border: none;
+    padding: 12px 26px;
+    font-family:'DM Sans',sans-serif;
+    font-size:13px;
+    font-weight:700;
+    letter-spacing:0.04em;
+    cursor:pointer;
+    border-radius:5px;
+    transition: all 0.2s;
+    box-shadow: 0 4px 14px rgba(31,172,226,0.28);
+    display:flex; align-items:center; gap:8px;
+  }
+  .btn-blue:hover { background:#18a0c9; transform:translateY(-1px); }
+  .btn-ghost-hero {
+    background: none;
+    color: var(--text-mid);
+    border: 1.5px solid var(--border-strong);
+    padding: 12px 20px;
+    font-family:'DM Sans',sans-serif;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    border-radius:5px;
+    transition: all 0.2s;
+    display:flex; align-items:center; gap:7px;
+  }
+  .btn-ghost-hero:hover { border-color:var(--navy); color:var(--navy); }
+
+  /* ─── TABS ───────────────────────────── */
+  .tabs-wrap {
+    background: var(--surface);
+    border-bottom: 2px solid var(--border);
+    top: 68px;
+    z-index: 90;
+    box-shadow: 0 2px 8px rgba(15,19,58,0.05);
+  }
+  .tabs-inner {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 0 36px;
+    display: flex;
+  }
+  .tab {
+    padding: 16px 26px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--text-dim);
+    cursor: pointer;
+    border-bottom: 2.5px solid transparent;
+    margin-bottom: -2px;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--text-mid); }
+  .tab.active { color: var(--red); border-bottom-color: var(--red); }
+
+  /* ─── TAB PANELS ─────────────────────── */
+  .tab-content { display:none; }
+  .tab-content.active { display:block; animation: fadeUp 0.35s ease both; }
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(12px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+
+  .section-wrap {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 40px 36px 60px;
+  }
+
+  /* Section label */
+  .sec-label {
+    font-family:'Syne',sans-serif;
+    font-size:10px;
+    font-weight:700;
+    letter-spacing:0.18em;
+    text-transform:uppercase;
+    color: var(--text-dim);
+    margin-bottom:18px;
+    display:flex;
+    align-items:center;
+    gap:12px;
+  }
+  .sec-label .pill {
+    background: var(--red);
+    color:#fff;
+    width:6px; height:6px;
+    border-radius:50%;
+    flex-shrink:0;
+  }
+  .sec-label::after { content:''; flex:1; height:1px; background:var(--border); }
+
+  /* Download cards */
+  .dl-card {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow 0.2s, border-color 0.2s, transform 0.2s;
+    position: relative;
+  }
+  .dl-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+  }
+  /* Left accent bar on hover */
+  .dl-card::before {
+    content:'';
+    position:absolute;
+    left:0; top:0; bottom:0;
+    width:3px;
+    background: var(--red);
+    border-radius:10px 0 0 10px;
+    transform: scaleY(0);
+    transform-origin: bottom;
+    transition: transform 0.25s ease;
+  }
+  .dl-card:hover::before { transform: scaleY(1); }
+
+  .dl-card-body {
+    padding: 22px 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .dl-card-left { display:flex; align-items:center; gap:18px; flex:1; min-width:0; }
+
+  .card-icon-wrap {
+    width: 50px;
+    height: 50px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+  .icon-red { background: var(--red-light); }
+  .icon-blue { background: var(--blue-light); }
+  .icon-navy { background: var(--navy-light); }
+  .icon-green { background: rgba(34,197,94,0.08); }
+
+  .dl-info h3 {
+    font-family:'Syne',sans-serif;
+    font-size:16px;
+    font-weight:700;
+    color: var(--navy);
+    margin-bottom:4px;
+    letter-spacing:-0.1px;
+  }
+  .dl-info p {
+    font-size:12.5px;
+    color: var(--text-muted);
+    line-height:1.55;
+  }
+  .dl-info .tag-row { display:flex; gap:6px; flex-wrap:wrap; margin-top:7px; }
+  .dl-tag {
+    font-family:'JetBrains Mono',monospace;
+    font-size:10px;
+    color: var(--text-muted);
+    background: var(--surface2);
+    border:1px solid var(--border);
+    padding:2px 8px;
+    border-radius:3px;
+  }
+
+  .dl-actions { display:flex; gap:9px; flex-shrink:0; }
+
+  /* Action buttons */
+  .abtn {
+    padding: 9px 20px;
+    font-family:'DM Sans',sans-serif;
+    font-size:11.5px;
+    font-weight:700;
+    letter-spacing:0.04em;
+    cursor:pointer;
+    border-radius:5px;
+    transition: all 0.18s;
+    display:flex;
+    align-items:center;
+    gap:7px;
+    white-space:nowrap;
+  }
+  .abtn-red { background:var(--red); color:#fff; border:none; box-shadow:0 3px 10px rgba(237,56,51,0.22); }
+  .abtn-red:hover { background:#c72d28; box-shadow:0 5px 16px rgba(237,56,51,0.32); }
+  .abtn-red-outline { background:none; color:var(--red); border:1.5px solid var(--red); }
+  .abtn-red-outline:hover { background:var(--red); color:#fff; }
+  .abtn-blue { background:var(--blue); color:#fff; border:none; box-shadow:0 3px 10px rgba(31,172,226,0.22); }
+  .abtn-blue:hover { background:#18a0c9; }
+  .abtn-blue-outline { background:none; color:var(--blue); border:1.5px solid var(--blue); }
+  .abtn-blue-outline:hover { background:var(--blue); color:#fff; }
+  .abtn-navy { background:var(--navy); color:#fff; border:none; }
+  .abtn-navy:hover { background:#1a2060; }
+  .abtn-navy-outline { background:none; color:var(--navy); border:1.5px solid var(--border-strong); }
+  .abtn-navy-outline:hover { background:var(--navy); color:#fff; }
+  .abtn-ghost { background:var(--surface2); color:var(--text-mid); border:1.5px solid var(--border); }
+  .abtn-ghost:hover { border-color:var(--navy); color:var(--navy); }
+
+  /* Warning bar */
+  .warn-strip {
+    background: #FFFBEB;
+    border-top: 1px solid rgba(245,158,11,0.2);
+    padding: 11px 26px;
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    font-size:11.5px;
+    color: #92400e;
+    line-height:1.55;
+  }
+  .warn-strip .wi { flex-shrink:0; font-size:14px; }
+
+  /* Driver selects */
+  .driver-row {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    padding: 0 26px 20px;
+  }
+  .sel-wrap { position:relative; }
+  .sel-wrap select {
+    appearance:none;
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    color: var(--text-mid);
+    padding: 9px 36px 9px 14px;
+    font-family:'DM Sans',sans-serif;
+    font-size:12.5px;
+    border-radius:5px;
+    min-width:190px;
+    cursor:pointer;
+    outline:none;
+    transition: border-color 0.2s;
+  }
+  .sel-wrap select:focus, .sel-wrap select:hover { border-color: var(--blue); }
+  .sel-wrap::after {
+    content:'▾';
+    position:absolute;
+    right:12px; top:50%;
+    transform:translateY(-50%);
+    color:var(--text-dim);
+    pointer-events:none;
+    font-size:11px;
+  }
+
+  /* ─── OVERVIEW ────────────────────────── */
+  .stat-grid {
+    display:grid;
+    grid-template-columns: repeat(3,1fr);
+    gap:14px;
+    margin-bottom:32px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius:10px;
+    padding:24px 22px;
+    box-shadow: var(--shadow-sm);
+    position:relative;
+    overflow:hidden;
+    transition: box-shadow 0.2s, transform 0.2s;
+  }
+  .stat-card:hover { box-shadow: var(--shadow-md); transform:translateY(-2px); }
+  .stat-card::after {
+    content:'';
+    position:absolute;
+    top:0;left:0;right:0;
+    height:3px;
+  }
+  .sc-red::after   { background: var(--red); }
+  .sc-blue::after  { background: var(--blue); }
+  .sc-navy::after  { background: var(--navy); }
+  .stat-card h4 {
+    font-size:10.5px;
+    font-weight:700;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color: var(--text-dim);
+    margin-bottom:10px;
+  }
+  .stat-num {
+    font-family:'Syne',sans-serif;
+    font-size:44px;
+    font-weight:800;
+    color:var(--navy);
+    line-height:1;
+    margin-bottom:4px;
+  }
+  .stat-sub { font-size:11.5px; color:var(--text-muted); }
+
+  /* Specs table */
+  .specs-wrap {
+    background:var(--surface);
+    border:1.5px solid var(--border);
+    border-radius:10px;
+    overflow:hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .specs-cat-head {
+    background: var(--navy);
+    color:#fff;
+    padding:10px 22px;
+    font-family:'Syne',sans-serif;
+    font-size:11px;
+    font-weight:700;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+  }
+  .specs-cat-head.blue { background: var(--blue); }
+  .specs-cat-head.red  { background: var(--red); }
+  table.specs { width:100%; border-collapse:collapse; }
+  table.specs tr { border-bottom:1px solid var(--border); }
+  table.specs tr:last-child { border-bottom:none; }
+  table.specs tr:hover td { background: var(--navy-light); }
+  table.specs td {
+    padding: 13px 22px;
+    font-size: 13px;
+    vertical-align: top;
+  }
+  table.specs td:first-child {
+    font-family:'JetBrains Mono',monospace;
+    font-size:10.5px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:0.05em;
+    color: var(--text-muted);
+    width:200px;
+    border-right:1px solid var(--border);
+  }
+  table.specs td:last-child { color:var(--text-mid); }
+
+  /* Parts table */
+  .parts-wrap {
+    background:var(--surface);
+    border:1.5px solid var(--border);
+    border-radius:10px;
+    overflow:hidden;
+    box-shadow:var(--shadow-sm);
+  }
+  .parts-head {
+    background: var(--navy);
+    display:grid;
+    grid-template-columns:140px 1fr 80px;
+    padding:10px 22px;
+    font-size:10px;
+    font-weight:700;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:rgba(255,255,255,0.6);
+    gap:16px;
+  }
+  .parts-row {
+    display:grid;
+    grid-template-columns:140px 1fr 80px;
+    padding:13px 22px;
+    border-bottom:1px solid var(--border);
+    gap:16px;
+    align-items:center;
+    font-size:12.5px;
+    transition: background 0.15s;
+  }
+  .parts-row:last-child { border-bottom:none; }
+  .parts-row:hover { background:var(--navy-light); }
+  .parts-row .pn {
+    font-family:'JetBrains Mono',monospace;
+    font-size:11px;
+    color:var(--blue);
+    font-weight:600;
+  }
+  .parts-row .desc { color:var(--text-mid); }
+  .parts-row .inc {
+    text-align:center;
+    color:var(--blue);
+    font-size:16px;
+  }
+
+  /* ─── SCROLL BAR ─────────────────────── */
+  ::-webkit-scrollbar { width:6px; }
+  ::-webkit-scrollbar-track { background:#f0f1f5; }
+  ::-webkit-scrollbar-thumb { background:#c5c8da; border-radius:3px; }
+  ::-webkit-scrollbar-thumb:hover { background:var(--blue); }
+
+</style>
+</head>
+<body>
+
+
+
+<!-- BREADCRUMB (i want this according to the design)-->
+
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-inner">
+
+    <!-- LEFT: IMAGE -->
+    <div>
+      <div class="img-main">
+        <!-- SVG Tower -->
+        <svg viewBox="0 0 160 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="20" y="10" width="120" height="200" rx="3" fill="#E8E9EF" stroke="#C5C8DA" stroke-width="1.2"/>
+          <rect x="24" y="14" width="112" height="192" rx="2" fill="#F4F5F8"/>
+          <!-- Drive bays top -->
+          <rect x="28" y="20" width="104" height="8" rx="1" fill="#E0E2EA" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="28" y="30" width="104" height="8" rx="1" fill="#E0E2EA" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="28" y="40" width="104" height="8" rx="1" fill="#E0E2EA" stroke="#C8CAD8" stroke-width="0.5"/>
+          <!-- Optical bay -->
+          <rect x="28" y="52" width="104" height="14" rx="1" fill="#DADBEA" stroke="#C0C2D4" stroke-width="0.5"/>
+          <rect x="60" y="57" width="60" height="4" rx="0.5" fill="#C8CAD8"/>
+          <!-- Power btn -->
+          <circle cx="40" cy="59" r="4" fill="#E8E9EF" stroke="#B0B3C8" stroke-width="0.8"/>
+          <circle cx="40" cy="59" r="2" fill="#ED3833" opacity="0.85"/>
+          <!-- HDD section -->
+          <rect x="28" y="72" width="104" height="100" rx="1" fill="#ECEDF3" stroke="#D0D2DF" stroke-width="0.5"/>
+          <rect x="32" y="76" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="32" y="98" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="82" y="76" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="82" y="98" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="32" y="120" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="82" y="120" width="46" height="20" rx="1" fill="#E2E3EC" stroke="#C8CAD8" stroke-width="0.5"/>
+          <!-- LEDs -->
+          <rect x="34" y="78" width="3" height="2" rx="0.5" fill="#1face2" opacity="0.9"/>
+          <rect x="39" y="78" width="3" height="2" rx="0.5" fill="#ED3833" opacity="0.7"/>
+          <rect x="84" y="78" width="3" height="2" rx="0.5" fill="#1face2" opacity="0.6"/>
+          <!-- Bottom -->
+          <rect x="28" y="178" width="104" height="24" rx="1" fill="#E0E2EA" stroke="#C8CAD8" stroke-width="0.5"/>
+          <rect x="32" y="182" width="60" height="16" rx="0.5" fill="#D8DAE6"/>
+          <line x1="32" y1="185" x2="92" y2="185" stroke="#C5C8DA" stroke-width="0.8"/>
+          <line x1="32" y1="188" x2="92" y2="188" stroke="#C5C8DA" stroke-width="0.8"/>
+          <line x1="32" y1="191" x2="92" y2="191" stroke="#C5C8DA" stroke-width="0.8"/>
+          <line x1="32" y1="194" x2="92" y2="194" stroke="#C5C8DA" stroke-width="0.8"/>
+          <rect x="96" y="182" width="32" height="16" rx="0.5" fill="#DADBEA" stroke="#C5C8DA" stroke-width="0.5"/>
+          <circle cx="112" cy="190" r="5" fill="#E8E9EF" stroke="#C5C8DA" stroke-width="0.5"/>
+          <!-- Top brand bar -->
+          <rect x="20" y="10" width="120" height="3" rx="1.5" fill="url(#tg)"/>
+          <defs>
+            <linearGradient id="tg" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#0F133A" stop-opacity="0"/>
+              <stop offset="30%" stop-color="#ED3833" stop-opacity="0.7"/>
+              <stop offset="60%" stop-color="#1face2" stop-opacity="0.7"/>
+              <stop offset="100%" stop-color="#0F133A" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <!-- <div class="badge-3d">360° View</div> -->
+      </div>
+      <div class="img-thumbs">
+        <div class="img-thumb active">FRONT</div>
+        <div class="img-thumb">SIDE</div>
+        <div class="img-thumb">TOP</div>
+        <div class="img-thumb">INT</div>
+        <div class="img-thumb">I/O</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: INFO -->
+    <div>
+      <div class="product-eyebrow">Enterprise Tower Workstation</div>
+      <div class="product-title">SuperWorkstation<br>SYS-731A-I</div>
+      <div class="product-sub">DP 4U rackmount / tower workstation for 3D design and content creation</div>
+
+      <!-- Key Features -->
+      <div class="detail-block">
+        <div class="detail-block-head head-blue">
+          ◈ Key Features
+        </div>
+        <div class="detail-block-body">
+          <ul class="feat-list">
+            <li>2× 4th Gen Intel® Xeon® Scalable processor support (LGA-4677)</li>
+            <li>Intel® C741 Chipset — 8 PCIe 5.0 ×16, 4 PCIe 4.0 ×8, 8 NVMe M.2</li>
+            <li>24 internal 3.5" hot-swap SATA/SAS bays for mass storage</li>
+            <li>4× 1GbE + 1× Dedicated IPMI management LAN port</li>
+            <li>Up to 8TB RAM support; GPU ready with full-height PCIe 5.0 slots</li>
+            <li>Front-access drive trays and 3.0" flex-space GPU expansion bay</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="meta-tags">
+        <span class="meta-tag">SKU: SYS-731A-I</span>
+        <span class="meta-tag">MPN: 731A-XEON-4U</span>
+        <span class="meta-tag">EAN: 0672042312847</span>
+      </div>
+
+      <div class="hero-ctas">
+        <button class="btn-primary" onclick="toast('Redirecting to Configure & Buy...')">⚙ Configure & Buy</button>
+        <button class="btn-blue" onclick="toast('Compare mode enabled')">⊞ Compare</button>
+        <button class="btn-ghost-hero" onclick="toast('Saved to wishlist ♡')">♡ Save</button>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- TABS -->
+<div class="tabs-wrap">
+  <div class="tabs-inner">
+    <div class="tab active" onclick="switchTab('overview',this)">Overview</div>
+    <div class="tab" onclick="switchTab('specs',this)">Specifications</div>
+    <div class="tab" onclick="switchTab('resources',this)">Resources &amp; Downloads</div>
+    <div class="tab" onclick="switchTab('parts',this)">Parts List</div>
+  </div>
+</div>
+
+<!-- ══════════ RESOURCES & DOWNLOADS ══════════ -->
+<div id="tab-resources" class="tab-content active">
+  <div class="section-wrap">
+
+    <div class="sec-label"><span class="pill"></span>Firmware Downloads</div>
+
+    <!-- BIOS -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-red">⬡</div>
+          <div class="dl-info">
+            <h3>BIOS Downloads</h3>
+            <p>Click this button to download the latest BIOS firmware for this product. If you are looking for an older revision BIOS, please contact our technical support.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Latest: v3.5b</span>
+              <span class="dl-tag">Released: Nov 2024</span>
+              <span class="dl-tag">Size: 32.4 MB</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-red" onclick="toast('Downloading BIOS v3.5b...')">⬇ Download</button>
+        </div>
+      </div>
+      <div class="warn-strip">
+        <span class="wi">⚠</span>
+        <span>Please do not reboot / upgrade the BIOS Firmware UNLESS your system has a BIOS Firmware-related issue. Flashing the wrong BIOS Firmware can cause irreparable damage to the system.</span>
+      </div>
+    </div>
+
+    <!-- BMC -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-red">⬡</div>
+          <div class="dl-info">
+            <h3>BMC Firmware Downloads</h3>
+            <p>Click this button to download the latest BMC Firmware for this product. If you are looking for an older BMC revision, please contact our technical support.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Latest: v2.1.0</span>
+              <span class="dl-tag">Released: Oct 2024</span>
+              <span class="dl-tag">IPMI 2.0</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-red" onclick="toast('Downloading BMC Firmware...')">⬇ Download</button>
+        </div>
+      </div>
+      <div class="warn-strip">
+        <span class="wi">⚠</span>
+        <span>Please do not upgrade the BMC Firmware UNLESS your system has a BMC Firmware-related issue. Flashing the wrong BMC Firmware can cause irreparable damage to the system.</span>
+      </div>
+    </div>
+
+    <div class="sec-label" style="margin-top:36px"><span class="pill"></span>Drivers &amp; Utilities</div>
+
+    <!-- DRIVERS -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-blue">⚙</div>
+          <div class="dl-info">
+            <h3>Drivers &amp; Utilities</h3>
+            <p>To install a driver/utility, please select your Operating System and Device Type below. For OS support, refer to OS Compatibility &amp; Certification.</p>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-ghost" onclick="submitDriver()">Submit</button>
+        </div>
+      </div>
+      <div class="driver-row">
+        <div class="sel-wrap">
+          <select id="os-mfr">
+            <option value="">Select OS Manufacturer</option>
+            <option>Microsoft</option>
+            <option>Red Hat</option>
+            <option>Canonical</option>
+            <option>SUSE</option>
+            <option>VMware</option>
+          </select>
+        </div>
+        <div class="sel-wrap">
+          <select id="os-ver">
+            <option value="">Select OS</option>
+            <option>Windows Server 2022</option>
+            <option>Windows Server 2019</option>
+            <option>RHEL 9.x</option>
+            <option>Ubuntu 22.04 LTS</option>
+            <option>SLES 15 SP5</option>
+          </select>
+        </div>
+        <div class="sel-wrap">
+          <select id="comp-type">
+            <option value="">Select Component Type</option>
+            <option>Network / LAN</option>
+            <option>Storage / RAID</option>
+            <option>GPU / Graphics</option>
+            <option>Management / IPMI</option>
+            <option>Chipset</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec-label" style="margin-top:36px"><span class="pill"></span>FAQs &amp; Support</div>
+
+    <!-- MB FAQ -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-navy" style="font-size:22px;">?</div>
+          <div class="dl-info">
+            <h3>Motherboard-related FAQs</h3>
+            <p>Check out FAQs related to X13DAI-N motherboard.</p>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-navy" onclick="toast('Searching motherboard FAQs...')">⌕ Search</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Product FAQ -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-navy" style="font-size:22px;">?</div>
+          <div class="dl-info">
+            <h3>SYS-731A-I Specific FAQs</h3>
+            <p>Check out FAQs related to SYS-731A-I full product family or search for FAQs regarding SYS-731A-I.</p>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-navy" onclick="toast('Searching product FAQs...')">⌕ Search</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec-label" style="margin-top:36px"><span class="pill"></span>Documentation</div>
+
+    <!-- USER MANUAL -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-red" style="font-size:22px;">📄</div>
+          <div class="dl-info">
+            <h3>User's Manuals</h3>
+            <p>Download the latest user manuals for SYS-731A-I.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Type: PDF</span>
+              <span class="dl-tag">Revision: 4.0a</span>
+              <span class="dl-tag">Pages: 312</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-red-outline" onclick="toast('Opening User Manual PDF...')">PDF ↗</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- QUICK REF -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-blue" style="font-size:22px;">📋</div>
+          <div class="dl-info">
+            <h3>Quick References</h3>
+            <p>Download the latest Quick References for SYS-731A-I.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Type: PDF</span>
+              <span class="dl-tag">Revision: 4.00</span>
+              <span class="dl-tag">Pages: 24</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-blue-outline" onclick="toast('Opening Quick Reference...')">Get Quick References</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PRODUCT SPEC -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-navy" style="font-size:22px;">📊</div>
+          <div class="dl-info">
+            <h3>Product Specifications</h3>
+            <p>Download the latest Product Specifications datasheet for SYS-731A-I.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Format: CSV / PDF</span>
+              <span class="dl-tag">Updated: Q4 2024</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-navy-outline" onclick="toast('Opening Spec Datasheet...')">Go to Spec</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- OS COMPAT -->
+    <div class="dl-card">
+      <div class="dl-card-body">
+        <div class="dl-card-left">
+          <div class="card-icon-wrap icon-blue" style="font-size:22px;">✓</div>
+          <div class="dl-info">
+            <h3>OS Compatibility &amp; Certification</h3>
+            <p>Download relevant Operating System information for SYS-731A-I.</p>
+            <div class="tag-row">
+              <span class="dl-tag">Windows</span>
+              <span class="dl-tag">RHEL</span>
+              <span class="dl-tag">Ubuntu</span>
+              <span class="dl-tag">VMware ESXi</span>
+            </div>
+          </div>
+        </div>
+        <div class="dl-actions">
+          <button class="abtn abtn-blue-outline" onclick="toast('Going to OS Compatibility page...')">Go to Page</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════ OVERVIEW ══════════ -->
+<div id="tab-overview" class="tab-content">
+  <div class="section-wrap">
+    <div class="stat-grid">
+      <div class="stat-card sc-red">
+        <h4>CPU Sockets</h4>
+        <div class="stat-num">2×</div>
+        <div class="stat-sub">4th Gen Intel® Xeon® Scalable</div>
+      </div>
+      <div class="stat-card sc-blue">
+        <h4>PCIe 5.0 Slots</h4>
+        <div class="stat-num">8×</div>
+        <div class="stat-sub">Full-height x16 PCIe 5.0</div>
+      </div>
+      <div class="stat-card sc-navy">
+        <h4>Storage Bays</h4>
+        <div class="stat-num">24</div>
+        <div class="stat-sub">3.5" hot-swap SATA/SAS</div>
+      </div>
+    </div>
+    <div class="specs-wrap">
+      <div class="specs-cat-head">Product Summary</div>
+      <table class="specs">
+        <tr><td>Form Factor</td><td>4U Rackmount / Tower (convertible)</td></tr>
+        <tr><td>CPU</td><td>Dual 4th Gen Intel® Xeon® Scalable (LGA-4677)</td></tr>
+        <tr><td>Chipset</td><td>Intel® C741</td></tr>
+        <tr><td>Memory</td><td>Up to 8TB DDR5 ECC Registered, 32× DIMM slots</td></tr>
+        <tr><td>Network</td><td>4× 1GbE (Intel® i350) + 1× Dedicated IPMI LAN</td></tr>
+        <tr><td>Power</td><td>2× 2000W Redundant Titanium PSU (96%+)</td></tr>
+        <tr><td>Dimensions</td><td>482 × 218 × 759 mm (W × H × D)</td></tr>
+        <tr><td>Weight</td><td>Approx. 28.5 kg (empty chassis)</td></tr>
+        <tr><td>Operating Temp</td><td>10°C ~ 35°C (50°F ~ 95°F)</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ SPECIFICATIONS ══════════ -->
+<div id="tab-specs" class="tab-content">
+  <div class="section-wrap">
+    <div class="specs-wrap">
+      <div class="specs-cat-head red">Processor</div>
+      <table class="specs">
+        <tr><td>CPU Socket</td><td>LGA-4677, Dual processor support</td></tr>
+        <tr><td>CPU Generation</td><td>4th Gen Intel® Xeon® Scalable (Sapphire Rapids)</td></tr>
+        <tr><td>Max TDP</td><td>700W total (2× 350W per socket)</td></tr>
+        <tr><td>Chipset</td><td>Intel® C741 Platform Controller Hub</td></tr>
+      </table>
+      <div class="specs-cat-head blue">Memory</div>
+      <table class="specs">
+        <tr><td>Technology</td><td>DDR5 ECC Registered DIMM</td></tr>
+        <tr><td>DIMM Slots</td><td>32× (16 per CPU)</td></tr>
+        <tr><td>Max Capacity</td><td>8TB (32× 256GB 3DS RDIMMs)</td></tr>
+        <tr><td>Speed</td><td>Up to DDR5-4800MHz</td></tr>
+      </table>
+      <div class="specs-cat-head">Expansion</div>
+      <table class="specs">
+        <tr><td>PCIe 5.0 Slots</td><td>8× PCIe 5.0 x16 (full-height, full-length)</td></tr>
+        <tr><td>PCIe 4.0 Slots</td><td>4× PCIe 4.0 x8</td></tr>
+        <tr><td>M.2 NVMe</td><td>8× M.2 PCIe 4.0 x4 (2280 / 22110)</td></tr>
+        <tr><td>GPU Support</td><td>Up to 8× double-width GPU cards</td></tr>
+      </table>
+      <div class="specs-cat-head red">Storage</div>
+      <table class="specs">
+        <tr><td>Hot-swap Bays</td><td>24× 3.5" SATA/SAS hot-swap drive bays (front-access)</td></tr>
+        <tr><td>NVMe</td><td>8× U.2 / M.2 NVMe SSD bays</td></tr>
+        <tr><td>Controllers</td><td>Intel® VROC, optional SAS3 12Gb/s HBA add-on</td></tr>
+      </table>
+      <div class="specs-cat-head blue">Networking</div>
+      <table class="specs">
+        <tr><td>LAN</td><td>4× 1GbE (Intel® i350-AM4 quad-port)</td></tr>
+        <tr><td>Management</td><td>1× Dedicated IPMI/BMC LAN (ASPEED AST2600)</td></tr>
+        <tr><td>Optional</td><td>AOC-based 10/25/100GbE via PCIe add-on cards</td></tr>
+      </table>
+      <div class="specs-cat-head">Power &amp; Environment</div>
+      <table class="specs">
+        <tr><td>PSU</td><td>2× 2000W Redundant, 80+ Titanium (96%+ efficiency)</td></tr>
+        <tr><td>AC Input</td><td>200–240V AC, 50/60Hz</td></tr>
+        <tr><td>PSU Type</td><td>Hot-swap, 1+1 redundant</td></tr>
+        <tr><td>Operating Temp</td><td>10°C ~ 35°C</td></tr>
+        <tr><td>Humidity</td><td>8% ~ 90% non-condensing</td></tr>
+        <tr><td>Compliance</td><td>FCC, CE, RoHS, REACH</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ PARTS LIST ══════════ -->
+<div id="tab-parts" class="tab-content">
+  <div class="section-wrap">
+    <div class="parts-wrap">
+      <div class="parts-head">
+        <span>Part No.</span>
+        <span>Description</span>
+        <span style="text-align:center">Included</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">CSE-731A-R2K</span>
+        <span class="desc">4U Tower/Rackmount Chassis — Black powder coat, 24× 3.5" hot-swap bays</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">X13DAI-N</span>
+        <span class="desc">Motherboard, Dual LGA-4677, Intel® C741, 32× DDR5 DIMM (pre-installed)</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">PWS-2K04A-1R</span>
+        <span class="desc">2000W Redundant Power Supply, 80+ Titanium, hot-swap (×2)</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">FAN-0225L4</span>
+        <span class="desc">80mm System Fan, 7000RPM, low-noise (×4)</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">MCP-220-00133</span>
+        <span class="desc">3.5" Hot-swap Drive Tray, SATA/SAS, black (×24)</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">MCP-290-00057</span>
+        <span class="desc">Rack Mount Rail Kit, 1U–4U adjustable</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">CBL-PWSX-0696</span>
+        <span class="desc">Power Cable C19-C20, 2m (×2)</span>
+        <span class="inc">✓</span>
+      </div>
+      <div class="parts-row">
+        <span class="pn">DOC-0137</span>
+        <span class="desc">Quick Start Guide (printed)</span>
+        <span class="inc">✓</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Tab switching
+  function switchTab(id, el) {
+    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    el.classList.add('active');
+    window.scrollTo({ top: document.querySelector('.tabs-wrap').offsetTop - 80, behavior: 'smooth' });
+  }
+
+  // Thumbnails
+  document.querySelectorAll('.img-thumb').forEach(t => {
+    t.addEventListener('click', function() {
+      document.querySelectorAll('.img-thumb').forEach(x => x.classList.remove('active'));
+      this.classList.add('active');
+    });
+  });
+
+  // Driver submit
+  function submitDriver() {
+    const m = document.getElementById('os-mfr').value;
+    const o = document.getElementById('os-ver').value;
+    const c = document.getElementById('comp-type').value;
+    if (!m || !o || !c) {
+      toast('⚠ Please select all three fields first.');
+    } else {
+      toast('⬇ Fetching ' + c + ' driver for ' + o + '...');
+    }
+  }
+
+  // Toast
+  let _t;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    document.getElementById('toast-msg').textContent = msg;
+    el.classList.add('show');
+    clearTimeout(_t);
+    _t = setTimeout(() => el.classList.remove('show'), 3000);
+  }
+</script>
+</body>
+</html>

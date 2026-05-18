@@ -1,0 +1,80 @@
+/* ── TICKER ── */
+.ticker {
+  position: relative;
+  width: 100%;
+  background: var(--color-accent-red);
+  padding: 10px 0;
+  overflow: hidden;
+  backdrop-filter: blur(2px);
+}
+
+.ticker-track {
+  display: flex;
+  gap: 0;
+  animation: scroll 30s linear infinite;
+  will-change: transform;
+}
+
+.ticker-item {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.9);
+  text-transform: uppercase;
+  position: relative;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+
+.ticker-item::after {
+  content: '\u25C6';
+  font-size: 0.5rem;
+  opacity: 0.6;
+}
+
+.ticker-item::first-of-type::before {
+  content: '';
+  margin-right: 0;
+}
+
+@keyframes scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.ticker:hover .ticker-track {
+  animation-play-state: paused;
+}
+
+/* ── RESPONSIVE ── */
+@media (max-width: 768px) {
+  .ticker {
+    padding: 8px 0;
+  }
+
+  .ticker-item {
+    font-size: 12px;
+    padding: 0 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ticker {
+    padding: 6px 0;
+  }
+
+  .ticker-item {
+    font-size: 10px;
+    padding: 0 16px;
+    gap: 16px;
+  }
+}

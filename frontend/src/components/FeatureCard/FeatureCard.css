@@ -1,0 +1,156 @@
+/* ── FEATURE CARD ── */
+.feature-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 40px;
+  background: var(--color-light);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: var(--transition);
+  overflow: hidden;
+  height: 100%;
+  min-height: 420px;
+  opacity: 0;
+  transform: translateY(30px);
+  animation: fadeInUp 0.6s ease-out forwards;
+}
+
+.feature-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--color-accent-red) 0%, transparent 60%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.4s ease;
+}
+
+.feature-card:hover::before {
+  transform: scaleX(1);
+}
+
+.feature-card:hover {
+  background: #e0ddd7;
+}
+
+.feature-svg-container {
+  width: 100%;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.feature-svg-container svg {
+  width: 100%;
+  max-width: 160px;
+  height: auto;
+  object-fit: contain;
+}
+
+.feature-title {
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.feature-card:hover .feature-title {
+  color: var(--color-text);
+}
+
+.feature-description {
+  font-size: 0.95rem;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+  margin: 0;
+  flex-grow: 1;
+}
+
+.feature-num {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  color: var(--color-accent-red);
+  opacity: 0.3;
+  margin-top: auto;
+}
+
+/* ── RESPONSIVE ── */
+@media (max-width: 1024px) {
+  .feature-card {
+    padding: 32px;
+    height: 100%;
+    min-height: 400px;
+    gap: 1rem;
+  }
+
+  .feature-svg-container {
+    height: 150px;
+  }
+
+  .feature-title {
+    font-size: 1.1rem;
+  }
+
+  .feature-num {
+    font-size: 2.2rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .feature-card {
+    height: 100%;
+    min-height: 36
+    min-height: 340px;
+    gap: 0.8rem;
+  }
+
+  .feature-svg-container {
+    height: 130px;
+  }
+
+  .feature-title {
+    font-size: 1rem;
+  }
+
+  .feature-description {
+    font-size: 0.9rem;
+  }
+
+  .feature-num {
+    font-size: 2rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .feature-card {
+    padding: 20px;
+    min-height: auto;
+    gap: 0.75rem;
+  }
+
+  .feature-svg-container {
+    height: 120px;
+  }
+
+  .feature-title {
+    font-size: 0.95rem;
+  }
+
+  .feature-description {
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .feature-num {
+    font-size: 1.6rem;
+  }
+}
