@@ -40,8 +40,21 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, visible }) => {
     navigate(`/specifications/${product.id}`);
   };
 
+  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleViewSpecs();
+    }
+  };
+
   return (
-    <div className={`product-card ${product.featured ? 'featured' : ''} ${visible ? 'visible' : ''}`}>
+    <div
+      className={`product-card ${product.featured ? 'featured' : ''} ${visible ? 'visible' : ''}`}
+      role="link"
+      tabIndex={0}
+      onClick={handleViewSpecs}
+      onKeyDown={handleCardKeyDown}
+    >
       <div className="card-visual">
         {product.badge && <div className={`card-badge ${getBadgeClass(product.badge)}`}>{product.badge}</div>}
         {product.image_url ? (
@@ -100,8 +113,12 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, visible }) => {
           ))}
         </div>
         <div className="card-footer">
-          <button className="card-cta" onClick={handleViewSpecs}>View Specifications</button>
-          <button className="card-compare">+ Compare</button>
+          <button type="button" className="card-cta" onClick={handleViewSpecs}>
+            View Specifications
+          </button>
+          <button type="button" className="card-compare" onClick={(event) => event.stopPropagation()}>
+            + Compare
+          </button>
         </div>
       </div>
     </div>
