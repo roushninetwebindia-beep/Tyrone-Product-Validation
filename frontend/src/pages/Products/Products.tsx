@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import './Products.css';
 import ProductCard from './ProductCard';
@@ -67,27 +67,38 @@ const Products: React.FC = () => {
   }, [selectedCategory]);
 
   // Filter products based on search query
-  const filteredProducts = PRODUCTS.filter((product) =>
-    product.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    product.model.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredProducts = useMemo(
+    () =>
+      PRODUCTS.filter((product) =>
+        product.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        product.model.toLowerCase().includes(searchQuery.toLowerCase())
+      ),
+    [PRODUCTS, searchQuery]
   );
 
   // Animate visible cards aligned to the fetched list
   useEffect(() => {
+    const timers: number[] = [];
+
     if (filteredProducts.length > 0) {
       setVisibleCards(new Array(filteredProducts.length).fill(false));
       filteredProducts.forEach((_, index) => {
-        setTimeout(() => {
+        const timer = window.setTimeout(() => {
           setVisibleCards((prev) => {
             const newArr = [...prev];
             newArr[index] = true;
             return newArr;
           });
         }, index * 60);
+        timers.push(timer);
       });
     } else {
       setVisibleCards([]);
     }
+
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
   }, [filteredProducts]);
 
 

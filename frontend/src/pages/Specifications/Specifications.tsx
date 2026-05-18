@@ -141,6 +141,9 @@ const Specifications: React.FC = () => {
   }
 
   const { product, spec_sections, parts, downloads } = data;
+  const heroWatermark = (product.model || product.title || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
   const imageSlots = [
     { key: 'front', label: 'FRONT', field: 'image_url' },
     { key: 'side', label: 'SIDE', field: 'side_image_url' },
@@ -168,7 +171,10 @@ const Specifications: React.FC = () => {
       <Navigation />
 
       {/* HERO SECTION */}
-      <section className="hero-specs">
+      <section
+        className="hero-specs"
+        style={{ ['--hero-watermark' as any]: `'${heroWatermark}'` }}
+      >
         <div className="breadcrumb">
           <a href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
             Home

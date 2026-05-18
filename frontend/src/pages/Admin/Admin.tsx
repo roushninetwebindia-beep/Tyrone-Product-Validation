@@ -26,6 +26,7 @@ const Admin: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [savingProduct, setSavingProduct] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [selectedImageFiles, setSelectedImageFiles] = useState<Record<string, File | null>>({});
   const [imageUploading, setImageUploading] = useState(false);
@@ -34,6 +35,8 @@ const Admin: React.FC = () => {
   const [downloadUploadingId, setDownloadUploadingId] = useState<number | null>(null);
   const [downloadSelectedFiles, setDownloadSelectedFiles] = useState<Record<number, File | null>>({});
   const [fullProduct, setFullProduct] = useState<any>(null);
+  const [productDraft, setProductDraft] = useState<any>(null);
+  const [savedProductSnapshot, setSavedProductSnapshot] = useState('');
 
   const resolveImageUrl = (imageUrl?: string | null) => {
     if (!imageUrl) return '';
@@ -51,7 +54,7 @@ const Admin: React.FC = () => {
       setProducts(data);
       setActiveProductId((current) => {
         if (current && data.some((product) => product.id === current)) return current;
-        return data[0]?.id ?? null;
+        return null;
       });
       setLoading(false);
     } catch (e: any) {
@@ -63,6 +66,8 @@ const Admin: React.FC = () => {
     try {
       const data = await api.specifications.full(id);
       setFullProduct(data);
+      setProductDraft(data.product);
+      setSavedProductSnapshot(JSON.stringify(data.product));
       const uploadedCount = IMAGE_SLOTS.filter((slot) => data.product[slot.field]).length;
       setNumImageFields(Math.max(1, uploadedCount));
     } catch (e: any) {
@@ -81,6 +86,8 @@ const Admin: React.FC = () => {
       setNumImageFields(1);
     } else {
       setFullProduct(null);
+      setProductDraft(null);
+      setSavedProductSnapshot('');
     }
   }, [activeProductId]);
 
@@ -105,6 +112,11 @@ const Admin: React.FC = () => {
       }, {}),
     [products]
   );
+
+  const hasUnsavedProductChanges = useMemo(() => {
+    if (!productDraft || !savedProductSnapshot) return false;
+    return JSON.stringify(productDraft) !== savedProductSnapshot;
+  }, [productDraft, savedProductSnapshot]);
 
   const handleAddProduct = async () => {
     const title = prompt('Enter product title:');
@@ -139,18 +151,60 @@ const Admin: React.FC = () => {
     }
   };
 
-  const handleUpdateProduct = async (field: string, value: any) => {
-    if (!activeProductId) return;
+  const handleUpdateProductDraft = (field: string, value: any) => {
+    setProductDraft((current: any) => ({
+      ...(current || {}),
+      [field]: value,
+    }));
+  };
+
+  const handleSaveProduct = async () => {
+    if (!activeProductId || !productDraft || !hasUnsavedProductChanges) return true;
     try {
-      await api.products.update(activeProductId, { [field]: value });
+      setSavingProduct(true);
+      await api.products.update(activeProductId, productDraft);
       setFullProduct((current: any) => ({
         ...current,
-        product: { ...current.product, [field]: value },
+        product: productDraft,
       }));
+      setSavedProductSnapshot(JSON.stringify(productDraft));
       await loadProducts();
+      showToast('Product changes saved');
+      return true;
     } catch (e: any) {
       showToast(e.message, 'error');
+      return false;
+    } finally {
+      setSavingProduct(false);
     }
+  };
+
+  const handleBackToProducts = async () => {
+    if (hasUnsavedProductChanges) {
+      const shouldSave = window.confirm('You have unsaved changes. Click OK to save them, or Cancel to discard them.');
+      if (shouldSave) {
+        const saved = await handleSaveProduct();
+        if (!saved) return;
+      } else if (savedProductSnapshot) {
+        setProductDraft(JSON.parse(savedProductSnapshot));
+      }
+    }
+    setActiveProductId(null);
+  };
+
+  const handleOpenProduct = async (productId: number) => {
+    if (activeProductId === productId) return;
+    if (hasUnsavedProductChanges) {
+      const shouldSave = window.confirm('You have unsaved changes. Click OK to save them, or Cancel to discard them.');
+      if (shouldSave) {
+        const saved = await handleSaveProduct();
+        if (!saved) return;
+      } else if (savedProductSnapshot) {
+        setProductDraft(JSON.parse(savedProductSnapshot));
+      }
+    }
+    setActiveProductId(productId);
+    setActiveTab('info');
   };
 
   const handleUploadImage = async (slotKey: string) => {
@@ -185,7 +239,23 @@ const Admin: React.FC = () => {
       setImageDeletingId(slotKey);
       const slot = IMAGE_SLOTS.find((item) => item.key === slotKey);
       if (!slot) return;
-      await handleUpdateProduct(slot.field, null);
+      await api.products.update(activeProductId, { [slot.field]: null });
+      setProductDraft((current: any) => {
+        const next = {
+          ...(current || {}),
+          [slot.field]: null,
+        };
+        setSavedProductSnapshot(JSON.stringify(next));
+        return next;
+      });
+      setFullProduct((current: any) => ({
+        ...current,
+        product: {
+          ...current.product,
+          [slot.field]: null,
+        },
+      }));
+      await loadProducts();
       showToast('Image deleted successfully');
     } catch (e: any) {
       showToast(e.message, 'error');
@@ -302,10 +372,7 @@ const Admin: React.FC = () => {
                     key={product.id}
                     type="button"
                     className="catalog-card"
-                    onClick={() => {
-                      setActiveProductId(product.id);
-                      setActiveTab('info');
-                    }}
+                    onClick={() => handleOpenProduct(product.id)}
                   >
                     <div className="catalog-card-top">
                       <div className="catalog-card-copy">
@@ -339,14 +406,22 @@ const Admin: React.FC = () => {
             <>
               <div className="editor-header">
                 <div className="editor-header-left">
-                  <button type="button" className="editor-back-btn" onClick={() => setActiveProductId(null)}>
+                  <button type="button" className="editor-back-btn" onClick={handleBackToProducts}>
                     {'← Back to Products'}
                   </button>
-                  <h2>{fullProduct.product.title}</h2>
+                  <h2>{productDraft?.title || fullProduct.product.title}</h2>
                   <div className="editor-subtitle">
-                    ID: {fullProduct.product.id} | SKU: {fullProduct.product.sku || 'N/A'}
+                    ID: {fullProduct.product.id} | SKU: {productDraft?.sku || fullProduct.product.sku || 'N/A'}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="editor-save-all"
+                  onClick={handleSaveProduct}
+                  disabled={!hasUnsavedProductChanges || savingProduct}
+                >
+                  {savingProduct ? 'Saving...' : hasUnsavedProductChanges ? 'Save Changes' : 'Saved'}
+                </button>
               </div>
 
               <div className="editor-tabs">
@@ -373,15 +448,15 @@ const Admin: React.FC = () => {
                     <div className="form-grid">
                       <div className="form-group">
                         <label className="form-label">Title</label>
-                        <input className="form-input" value={fullProduct.product.title} onChange={(e) => handleUpdateProduct('title', e.target.value)} />
+                        <input className="form-input" value={productDraft?.title || ''} onChange={(e) => handleUpdateProductDraft('title', e.target.value)} />
                       </div>
                       <div className="form-group">
                         <label className="form-label">Model</label>
-                        <input className="form-input" value={fullProduct.product.model} onChange={(e) => handleUpdateProduct('model', e.target.value)} />
+                        <input className="form-input" value={productDraft?.model || ''} onChange={(e) => handleUpdateProductDraft('model', e.target.value)} />
                       </div>
                       <div className="form-group">
                         <label className="form-label">Category</label>
-                        <select className="form-select" value={fullProduct.product.category} onChange={(e) => handleUpdateProduct('category', e.target.value)}>
+                        <select className="form-select" value={productDraft?.category || ''} onChange={(e) => handleUpdateProductDraft('category', e.target.value)}>
                           <option value="Server Boards">Server Boards</option>
                           <option value="Workstation Boards">Workstation Boards</option>
                           <option value="GPU Systems">GPU Systems</option>
@@ -390,7 +465,7 @@ const Admin: React.FC = () => {
                       </div>
                       <div className="form-group">
                         <label className="form-label">Badge</label>
-                        <select className="form-select" value={fullProduct.product.badge || ''} onChange={(e) => handleUpdateProduct('badge', e.target.value || null)}>
+                        <select className="form-select" value={productDraft?.badge || ''} onChange={(e) => handleUpdateProductDraft('badge', e.target.value || null)}>
                           <option value="">None</option>
                           <option value="NEW">NEW</option>
                           <option value="AI READY">AI READY</option>
@@ -402,8 +477,8 @@ const Admin: React.FC = () => {
                         <input
                           className="form-input"
                           placeholder="e.g., ENTERPRISE SERVER MOTHERBOARD"
-                          value={fullProduct.product.eyebrow || ''}
-                          onChange={(e) => handleUpdateProduct('eyebrow', e.target.value || null)}
+                          value={productDraft?.eyebrow || ''}
+                          onChange={(e) => handleUpdateProductDraft('eyebrow', e.target.value || null)}
                         />
                       </div>
                       <div className="form-group">
@@ -411,26 +486,26 @@ const Admin: React.FC = () => {
                         <input
                           className="form-input"
                           placeholder={'e.g., Dual 4th Gen Xeon Scalable - E-ATX, 12" x 13"'}
-                          value={fullProduct.product.subtitle || ''}
-                          onChange={(e) => handleUpdateProduct('subtitle', e.target.value || null)}
+                          value={productDraft?.subtitle || ''}
+                          onChange={(e) => handleUpdateProductDraft('subtitle', e.target.value || null)}
                         />
                       </div>
                       <div className="form-group">
                         <label className="form-label">Featured</label>
-                        <select className="form-select" value={fullProduct.product.featured ? 'yes' : 'no'} onChange={(e) => handleUpdateProduct('featured', e.target.value === 'yes')}>
+                        <select className="form-select" value={productDraft?.featured ? 'yes' : 'no'} onChange={(e) => handleUpdateProductDraft('featured', e.target.value === 'yes')}>
                           <option value="no">No</option>
                           <option value="yes">Yes</option>
                         </select>
                       </div>
                       <div className="form-group span-2">
                         <label className="form-label">Description</label>
-                        <textarea className="form-textarea" value={fullProduct.product.description} onChange={(e) => handleUpdateProduct('description', e.target.value)} />
+                        <textarea className="form-textarea" value={productDraft?.description || ''} onChange={(e) => handleUpdateProductDraft('description', e.target.value)} />
                       </div>
                       <div className="form-group span-2">
                         <label className="form-label">Product Images</label>
                         <div className="image-slot-grid">
                           {IMAGE_SLOTS.slice(0, numImageFields).map((slot) => {
-                            const currentUrl = fullProduct.product[slot.field];
+                            const currentUrl = productDraft?.[slot.field] || fullProduct.product[slot.field];
                             const selectedFile = selectedImageFiles[slot.key];
                             return (
                               <div key={slot.key} className="image-slot-card">
@@ -508,15 +583,15 @@ const Admin: React.FC = () => {
                     <div className="form-grid cols-3">
                       <div className="form-group">
                         <label className="form-label">SKU</label>
-                        <input className="form-input" value={fullProduct.product.sku || ''} onChange={(e) => handleUpdateProduct('sku', e.target.value)} />
+                        <input className="form-input" value={productDraft?.sku || ''} onChange={(e) => handleUpdateProductDraft('sku', e.target.value)} />
                       </div>
                       <div className="form-group">
                         <label className="form-label">MPN</label>
-                        <input className="form-input" value={fullProduct.product.mpn || ''} onChange={(e) => handleUpdateProduct('mpn', e.target.value)} />
+                        <input className="form-input" value={productDraft?.mpn || ''} onChange={(e) => handleUpdateProductDraft('mpn', e.target.value)} />
                       </div>
                       <div className="form-group">
                         <label className="form-label">EAN</label>
-                        <input className="form-input" value={fullProduct.product.ean || ''} onChange={(e) => handleUpdateProduct('ean', e.target.value)} />
+                        <input className="form-input" value={productDraft?.ean || ''} onChange={(e) => handleUpdateProductDraft('ean', e.target.value)} />
                       </div>
                     </div>
 
