@@ -42,6 +42,10 @@ const Products: React.FC = () => {
     setSelectedCategory(displayCategory);
   }, [displayCategory]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [displayCategory]);
+
   // Fetch products from backend (server-side filtering)
   const fetchProducts = async (categoryParam?: string) => {
     try {
