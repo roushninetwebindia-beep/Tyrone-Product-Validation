@@ -19,6 +19,9 @@ const getBadgeClass = (badge?: string | null) => {
   return 'badge-hot';
 };
 
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+const createTempId = () => `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 const Admin: React.FC = () => {
   const [products, setProducts] = useState<any[]>([]);
   const [activeProductId, setActiveProductId] = useState<number | null>(null);
@@ -28,15 +31,22 @@ const Admin: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingProduct, setSavingProduct] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
   const [selectedImageFiles, setSelectedImageFiles] = useState<Record<string, File | null>>({});
   const [imageUploading, setImageUploading] = useState(false);
-  const [numImageFields, setNumImageFields] = useState(1);
   const [imageDeletingId, setImageDeletingId] = useState<string | null>(null);
+  const [numImageFields, setNumImageFields] = useState(1);
+
   const [downloadUploadingId, setDownloadUploadingId] = useState<number | null>(null);
-  const [downloadSelectedFiles, setDownloadSelectedFiles] = useState<Record<number, File | null>>({});
+  const [downloadSelectedFiles, setDownloadSelectedFiles] = useState<Record<string, File | null>>({});
+
   const [fullProduct, setFullProduct] = useState<any>(null);
   const [productDraft, setProductDraft] = useState<any>(null);
-  const [savedProductSnapshot, setSavedProductSnapshot] = useState('');
+  const [specsDraft, setSpecsDraft] = useState<any[]>([]);
+  const [specSectionsDraft, setSpecSectionsDraft] = useState<any[]>([]);
+  const [partsDraft, setPartsDraft] = useState<any[]>([]);
+  const [downloadsDraft, setDownloadsDraft] = useState<any[]>([]);
+  const [savedEditorSnapshot, setSavedEditorSnapshot] = useState('');
 
   const resolveImageUrl = (imageUrl?: string | null) => {
     if (!imageUrl) return '';
@@ -48,28 +58,67 @@ const Admin: React.FC = () => {
     setTimeout(() => setToast(null), 3000);
   };
 
+  const buildSnapshot = (
+    nextProduct: any,
+    nextSpecs: any[],
+    nextSections: any[],
+    nextParts: any[],
+    nextDownloads: any[]
+  ) =>
+    JSON.stringify({
+      product: nextProduct || null,
+      specs: nextSpecs || [],
+      sections: nextSections || [],
+      parts: nextParts || [],
+      downloads: nextDownloads || [],
+    });
+
+  const restoreSavedSnapshot = () => {
+    if (!savedEditorSnapshot) return;
+    const parsed = JSON.parse(savedEditorSnapshot);
+    setProductDraft(parsed.product);
+    setSpecsDraft(parsed.specs);
+    setSpecSectionsDraft(parsed.sections);
+    setPartsDraft(parsed.parts);
+    setDownloadsDraft(parsed.downloads);
+  };
+
   const loadProducts = async () => {
     try {
       const data = await api.products.list();
       setProducts(data);
       setActiveProductId((current) => {
-        if (current && data.some((product) => product.id === current)) return current;
+        if (current && data.some((item: any) => item.id === current)) return current;
         return null;
       });
-      setLoading(false);
     } catch (e: any) {
       showToast(e.message, 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
   const loadFullProduct = async (id: number) => {
     try {
       const data = await api.specifications.full(id);
+      const nextProduct = clone(data.product);
+      const nextSpecs = clone(data.product.specs || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0));
+      const nextSections = clone(data.spec_sections || []);
+      const nextParts = clone(data.parts || []);
+      const nextDownloads = clone(data.downloads || []);
+
       setFullProduct(data);
-      setProductDraft(data.product);
-      setSavedProductSnapshot(JSON.stringify(data.product));
-      const uploadedCount = IMAGE_SLOTS.filter((slot) => data.product[slot.field]).length;
-      setNumImageFields(Math.max(1, uploadedCount));
+      setProductDraft(nextProduct);
+      setSpecsDraft(nextSpecs);
+      setSpecSectionsDraft(nextSections);
+      setPartsDraft(nextParts);
+      setDownloadsDraft(nextDownloads);
+      setSavedEditorSnapshot(buildSnapshot(nextProduct, nextSpecs, nextSections, nextParts, nextDownloads));
+
+      const uploadedCount = IMAGE_SLOTS.filter((slot) => nextProduct[slot.field]).length;
+      setNumImageFields(Math.max(1, uploadedCount || 1));
+      setSelectedImageFiles({});
+      setDownloadSelectedFiles({});
     } catch (e: any) {
       showToast(e.message, 'error');
     }
@@ -82,13 +131,17 @@ const Admin: React.FC = () => {
   useEffect(() => {
     if (activeProductId) {
       loadFullProduct(activeProductId);
-      setSelectedImageFiles({});
-      setNumImageFields(1);
-    } else {
-      setFullProduct(null);
-      setProductDraft(null);
-      setSavedProductSnapshot('');
+      setActiveTab('info');
+      return;
     }
+
+    setFullProduct(null);
+    setProductDraft(null);
+    setSpecsDraft([]);
+    setSpecSectionsDraft([]);
+    setPartsDraft([]);
+    setDownloadsDraft([]);
+    setSavedEditorSnapshot('');
   }, [activeProductId]);
 
   const filteredProducts = useMemo(() => {
@@ -97,8 +150,8 @@ const Admin: React.FC = () => {
       const matchesCategory = activeCategory === 'All' || product.category === activeCategory;
       const matchesSearch =
         !query ||
-        product.title.toLowerCase().includes(query) ||
-        product.model.toLowerCase().includes(query);
+        (product.title || '').toLowerCase().includes(query) ||
+        (product.model || '').toLowerCase().includes(query);
       return matchesCategory && matchesSearch;
     });
   }, [activeCategory, products, searchQuery]);
@@ -113,62 +166,316 @@ const Admin: React.FC = () => {
     [products]
   );
 
-  const hasUnsavedProductChanges = useMemo(() => {
-    if (!productDraft || !savedProductSnapshot) return false;
-    return JSON.stringify(productDraft) !== savedProductSnapshot;
-  }, [productDraft, savedProductSnapshot]);
+  const hasUnsavedChanges = useMemo(() => {
+    if (!productDraft || !savedEditorSnapshot) return false;
+    return buildSnapshot(productDraft, specsDraft, specSectionsDraft, partsDraft, downloadsDraft) !== savedEditorSnapshot;
+  }, [downloadsDraft, partsDraft, productDraft, savedEditorSnapshot, specSectionsDraft, specsDraft]);
+
+  const currentProduct = productDraft || fullProduct?.product;
 
   const handleAddProduct = async () => {
     const title = prompt('Enter product title:');
     if (!title) return;
+
     try {
-      const res = await api.products.create({
+      const result = await api.products.create({
         title,
         model: 'New Model',
         category: activeCategory !== 'All' ? activeCategory : 'Server Boards',
-        description: 'New Description',
+        description: '',
         image_url: null,
       });
-      showToast('Product added successfully');
       await loadProducts();
-      setActiveProductId(res.id);
-      setActiveTab('info');
+      setActiveProductId(result.id);
+      showToast('Product added successfully');
     } catch (e: any) {
       showToast(e.message, 'error');
     }
   };
 
-  const handleDeleteProduct = async (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteProduct = async (id: number, event: React.MouseEvent) => {
+    event.stopPropagation();
     if (!window.confirm('Are you sure you want to delete this product?')) return;
+
     try {
       await api.products.delete(id);
-      showToast('Product deleted');
       if (activeProductId === id) setActiveProductId(null);
       await loadProducts();
+      showToast('Product deleted');
     } catch (e: any) {
       showToast(e.message, 'error');
     }
   };
 
   const handleUpdateProductDraft = (field: string, value: any) => {
-    setProductDraft((current: any) => ({
-      ...(current || {}),
-      [field]: value,
-    }));
+    setProductDraft((current: any) => ({ ...(current || {}), [field]: value }));
+  };
+
+  const handleUpdateSpecDraft = (specId: string, value: string) => {
+    setSpecsDraft((current) => current.map((spec) => (String(spec.id) === specId ? { ...spec, label: value } : spec)));
+  };
+
+  const handleDeleteSpecDraft = (specId: string) => {
+    setSpecsDraft((current) => current.filter((spec) => String(spec.id) !== specId));
+  };
+
+  const handleAddSpecDraft = () => {
+    setSpecsDraft((current) => [...current, { id: createTempId(), label: '', sort_order: current.length }]);
+  };
+
+  const handleUpdateSectionDraft = (sectionId: string, field: string, value: any) => {
+    setSpecSectionsDraft((current) =>
+      current.map((section) => (String(section.id) === sectionId ? { ...section, [field]: value } : section))
+    );
+  };
+
+  const handleDeleteSectionDraft = (sectionId: string) => {
+    setSpecSectionsDraft((current) => current.filter((section) => String(section.id) !== sectionId));
+  };
+
+  const handleAddSectionDraft = () => {
+    const sectionName = prompt('Section Name:');
+    const tabName = prompt('Tab Name (overview/specs):', 'specs');
+    if (!sectionName || !tabName) return;
+
+    setSpecSectionsDraft((current) => [
+      ...current,
+      {
+        id: createTempId(),
+        section_name: sectionName,
+        tab_name: tabName,
+        rows: [],
+      },
+    ]);
+  };
+
+  const handleUpdateSectionRowDraft = (sectionId: string, rowId: string, field: string, value: string) => {
+    setSpecSectionsDraft((current) =>
+      current.map((section) =>
+        String(section.id) === sectionId
+          ? {
+              ...section,
+              rows: section.rows.map((row: any) => (String(row.id) === rowId ? { ...row, [field]: value } : row)),
+            }
+          : section
+      )
+    );
+  };
+
+  const handleAddSectionRowDraft = (sectionId: string) => {
+    setSpecSectionsDraft((current) =>
+      current.map((section) =>
+        String(section.id) === sectionId
+          ? {
+              ...section,
+              rows: [...section.rows, { id: createTempId(), label: '', value: '' }],
+            }
+          : section
+      )
+    );
+  };
+
+  const handleDeleteSectionRowDraft = (sectionId: string, rowId: string) => {
+    setSpecSectionsDraft((current) =>
+      current.map((section) =>
+        String(section.id) === sectionId
+          ? {
+              ...section,
+              rows: section.rows.filter((row: any) => String(row.id) !== rowId),
+            }
+          : section
+      )
+    );
+  };
+
+  const handleUpdatePartDraft = (partId: string, field: string, value: any) => {
+    setPartsDraft((current) => current.map((part) => (String(part.id) === partId ? { ...part, [field]: value } : part)));
+  };
+
+  const handleDeletePartDraft = (partId: string) => {
+    setPartsDraft((current) => current.filter((part) => String(part.id) !== partId));
+  };
+
+  const handleAddPartDraft = () => {
+    setPartsDraft((current) => [...current, { id: createTempId(), part_number: '', description: '', included: true }]);
+  };
+
+  const handleUpdateDownloadDraft = (downloadId: string, field: string, value: any) => {
+    setDownloadsDraft((current) =>
+      current.map((download) => (String(download.id) === downloadId ? { ...download, [field]: value } : download))
+    );
+  };
+
+  const handleDeleteDownloadDraft = (downloadId: string) => {
+    setDownloadsDraft((current) => current.filter((download) => String(download.id) !== downloadId));
+  };
+
+  const handleAddDownloadDraft = () => {
+    setDownloadsDraft((current) => [
+      ...current,
+      {
+        id: createTempId(),
+        section: '',
+        title: '',
+        description: '',
+        version: '',
+        release_date: null,
+        size: null,
+      },
+    ]);
   };
 
   const handleSaveProduct = async () => {
-    if (!activeProductId || !productDraft || !hasUnsavedProductChanges) return true;
+    if (!activeProductId || !productDraft || !fullProduct || !hasUnsavedChanges) return true;
+
     try {
       setSavingProduct(true);
+
       await api.products.update(activeProductId, productDraft);
-      setFullProduct((current: any) => ({
-        ...current,
-        product: productDraft,
-      }));
-      setSavedProductSnapshot(JSON.stringify(productDraft));
+
+      const originalSpecs = fullProduct.product.specs || [];
+      for (const originalSpec of originalSpecs) {
+        if (!specsDraft.some((spec) => spec.id === originalSpec.id)) {
+          await api.specs.delete(originalSpec.id);
+        }
+      }
+      for (let index = 0; index < specsDraft.length; index += 1) {
+        const spec = specsDraft[index];
+        const label = (spec.label || '').trim();
+        if (!label) continue;
+
+        if (String(spec.id).startsWith('tmp-')) {
+          await api.specs.add(activeProductId, { label, sort_order: index });
+          continue;
+        }
+
+        const originalSpec = originalSpecs.find((item: any) => item.id === spec.id);
+        if (!originalSpec || originalSpec.label !== label || (originalSpec.sort_order || 0) !== index) {
+          await api.specs.update(spec.id, { label, sort_order: index });
+        }
+      }
+
+      const originalSections = fullProduct.spec_sections || [];
+      for (const originalSection of originalSections) {
+        if (!specSectionsDraft.some((section) => section.id === originalSection.id)) {
+          await api.sections.delete(originalSection.id);
+        }
+      }
+      for (const section of specSectionsDraft) {
+        const sectionName = (section.section_name || '').trim();
+        const tabName = (section.tab_name || '').trim() || 'specs';
+        if (!sectionName) continue;
+
+        let sectionId = section.id;
+        const originalSection = originalSections.find((item: any) => item.id === section.id);
+
+        if (String(section.id).startsWith('tmp-')) {
+          const createdSection = await api.sections.add(activeProductId, {
+            section_name: sectionName,
+            tab_name: tabName,
+          });
+          sectionId = createdSection.id;
+        } else if (
+          !originalSection ||
+          originalSection.section_name !== sectionName ||
+          originalSection.tab_name !== tabName
+        ) {
+          await api.sections.update(section.id, {
+            section_name: sectionName,
+            tab_name: tabName,
+          });
+        }
+
+        const originalRows = originalSection?.rows || [];
+        for (const originalRow of originalRows) {
+          if (!section.rows.some((row: any) => row.id === originalRow.id)) {
+            await api.rows.delete(originalRow.id);
+          }
+        }
+        for (const row of section.rows) {
+          const label = (row.label || '').trim();
+          const value = (row.value || '').trim();
+          if (!label && !value) continue;
+
+          if (String(row.id).startsWith('tmp-')) {
+            await api.rows.add(sectionId, { label, value });
+            continue;
+          }
+
+          const originalRow = originalRows.find((item: any) => item.id === row.id);
+          if (!originalRow || originalRow.label !== label || originalRow.value !== value) {
+            await api.rows.update(row.id, { label, value });
+          }
+        }
+      }
+
+      const originalParts = fullProduct.parts || [];
+      for (const originalPart of originalParts) {
+        if (!partsDraft.some((part) => part.id === originalPart.id)) {
+          await api.parts.delete(originalPart.id);
+        }
+      }
+      for (const part of partsDraft) {
+        const partNumber = (part.part_number || '').trim();
+        const description = (part.description || '').trim();
+        if (!partNumber && !description) continue;
+
+        if (String(part.id).startsWith('tmp-')) {
+          await api.parts.add(activeProductId, {
+            part_number: partNumber,
+            description,
+            included: !!part.included,
+          });
+          continue;
+        }
+
+        const originalPart = originalParts.find((item: any) => item.id === part.id);
+        if (
+          !originalPart ||
+          originalPart.part_number !== partNumber ||
+          originalPart.description !== description ||
+          !!originalPart.included !== !!part.included
+        ) {
+          await api.parts.update(part.id, {
+            part_number: partNumber,
+            description,
+            included: !!part.included,
+          });
+        }
+      }
+
+      const originalDownloads = fullProduct.downloads || [];
+      for (const originalDownload of originalDownloads) {
+        if (!downloadsDraft.some((download) => download.id === originalDownload.id)) {
+          await api.downloads.delete(originalDownload.id);
+        }
+      }
+      for (const download of downloadsDraft) {
+        const section = (download.section || '').trim();
+        const title = (download.title || '').trim();
+        const description = (download.description || '').trim();
+        const version = (download.version || '').trim();
+        if (!section && !title && !description && !version) continue;
+
+        if (String(download.id).startsWith('tmp-')) {
+          await api.downloads.add(activeProductId, { section, title, description, version });
+          continue;
+        }
+
+        const originalDownload = originalDownloads.find((item: any) => item.id === download.id);
+        if (
+          !originalDownload ||
+          originalDownload.section !== section ||
+          originalDownload.title !== title ||
+          originalDownload.description !== description ||
+          (originalDownload.version || '') !== version
+        ) {
+          await api.downloads.update(download.id, { section, title, description, version });
+        }
+      }
+
       await loadProducts();
+      await loadFullProduct(activeProductId);
       showToast('Product changes saved');
       return true;
     } catch (e: any) {
@@ -179,52 +486,47 @@ const Admin: React.FC = () => {
     }
   };
 
-  const handleBackToProducts = async () => {
-    if (hasUnsavedProductChanges) {
-      const shouldSave = window.confirm('You have unsaved changes. Click OK to save them, or Cancel to discard them.');
-      if (shouldSave) {
-        const saved = await handleSaveProduct();
-        if (!saved) return;
-      } else if (savedProductSnapshot) {
-        setProductDraft(JSON.parse(savedProductSnapshot));
-      }
+  const confirmBeforeLeavingEditor = async () => {
+    if (!hasUnsavedChanges) return true;
+
+    const shouldSave = window.confirm(
+      'You have unsaved changes. Click OK to save them, or Cancel to discard them.'
+    );
+
+    if (shouldSave) {
+      return handleSaveProduct();
     }
+
+    restoreSavedSnapshot();
+    return true;
+  };
+
+  const handleBackToProducts = async () => {
+    const canLeave = await confirmBeforeLeavingEditor();
+    if (!canLeave) return;
     setActiveProductId(null);
   };
 
   const handleOpenProduct = async (productId: number) => {
     if (activeProductId === productId) return;
-    if (hasUnsavedProductChanges) {
-      const shouldSave = window.confirm('You have unsaved changes. Click OK to save them, or Cancel to discard them.');
-      if (shouldSave) {
-        const saved = await handleSaveProduct();
-        if (!saved) return;
-      } else if (savedProductSnapshot) {
-        setProductDraft(JSON.parse(savedProductSnapshot));
-      }
-    }
+    const canLeave = await confirmBeforeLeavingEditor();
+    if (!canLeave) return;
     setActiveProductId(productId);
-    setActiveTab('info');
   };
 
   const handleUploadImage = async (slotKey: string) => {
     if (!activeProductId) return;
+
+    const slot = IMAGE_SLOTS.find((item) => item.key === slotKey);
+    const file = selectedImageFiles[slotKey];
+    if (!slot || !file) return;
+
     try {
       setImageUploading(true);
-      const slot = IMAGE_SLOTS.find((item) => item.key === slotKey);
-      const file = selectedImageFiles[slotKey];
-      if (!slot || !file) return;
-      const result = await api.products.uploadImage(activeProductId, slot.key, file);
-      setFullProduct((current: any) => ({
-        ...current,
-        product: {
-          ...current.product,
-          [slot.field]: result.image_url,
-        },
-      }));
+      await api.products.uploadImage(activeProductId, slot.key, file);
       await loadProducts();
       await loadFullProduct(activeProductId);
-      setSelectedImageFiles((prev) => ({ ...prev, [slotKey]: null }));
+      setSelectedImageFiles((current) => ({ ...current, [slotKey]: null }));
       showToast('Image uploaded successfully');
     } catch (e: any) {
       showToast(e.message, 'error');
@@ -234,28 +536,17 @@ const Admin: React.FC = () => {
   };
 
   const handleDeleteImage = async (slotKey: string) => {
-    if (!activeProductId || !window.confirm('Are you sure you want to delete this image?')) return;
+    if (!activeProductId) return;
+    if (!window.confirm('Are you sure you want to delete this image?')) return;
+
+    const slot = IMAGE_SLOTS.find((item) => item.key === slotKey);
+    if (!slot) return;
+
     try {
       setImageDeletingId(slotKey);
-      const slot = IMAGE_SLOTS.find((item) => item.key === slotKey);
-      if (!slot) return;
       await api.products.update(activeProductId, { [slot.field]: null });
-      setProductDraft((current: any) => {
-        const next = {
-          ...(current || {}),
-          [slot.field]: null,
-        };
-        setSavedProductSnapshot(JSON.stringify(next));
-        return next;
-      });
-      setFullProduct((current: any) => ({
-        ...current,
-        product: {
-          ...current.product,
-          [slot.field]: null,
-        },
-      }));
       await loadProducts();
+      await loadFullProduct(activeProductId);
       showToast('Image deleted successfully');
     } catch (e: any) {
       showToast(e.message, 'error');
@@ -264,32 +555,34 @@ const Admin: React.FC = () => {
     }
   };
 
-  const handleUploadDownloadFile = async (downloadId: number) => {
-    const fileInput = document.getElementById(`dl-file-input-${downloadId}`) as HTMLInputElement;
-    const file = fileInput?.files?.[0];
+  const handleDownloadFileSelect = (downloadId: number | string, event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] || null;
+    setDownloadSelectedFiles((current) => ({ ...current, [String(downloadId)]: file }));
+  };
 
+  const handleUploadDownloadFile = async (downloadId: number | string) => {
+    if (String(downloadId).startsWith('tmp-')) {
+      showToast('Save this download entry first before uploading a file.', 'error');
+      return;
+    }
+
+    const file = downloadSelectedFiles[String(downloadId)];
     if (!file) {
       showToast('Please select a file', 'error');
       return;
     }
 
     try {
-      setDownloadUploadingId(downloadId);
-      await api.downloads.uploadFile(downloadId, file);
+      setDownloadUploadingId(Number(downloadId));
+      await api.downloads.uploadFile(Number(downloadId), file);
+      await loadFullProduct(activeProductId!);
+      setDownloadSelectedFiles((current) => ({ ...current, [String(downloadId)]: null }));
       showToast('File uploaded successfully');
-      fileInput.value = '';
-      setDownloadSelectedFiles((prev) => ({ ...prev, [downloadId]: null }));
-      loadFullProduct(activeProductId!);
     } catch (e: any) {
       showToast(e.message, 'error');
     } finally {
       setDownloadUploadingId(null);
     }
-  };
-
-  const handleDownloadFileSelect = (downloadId: number, event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    setDownloadSelectedFiles((prev) => ({ ...prev, [downloadId]: file || null }));
   };
 
   if (loading) {
@@ -314,7 +607,7 @@ const Admin: React.FC = () => {
         </div>
         <div className="admin-header-right">
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div className="admin-status-dot"></div>
+            <div className="admin-status-dot" />
             <span className="admin-status-text">Backend Connected</span>
           </div>
           <a href="/" target="_blank" rel="noreferrer" className="admin-view-btn">
@@ -360,7 +653,7 @@ const Admin: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
-                  <button className="sidebar-add-btn catalog-add-btn" onClick={handleAddProduct}>
+                  <button className="sidebar-add-btn catalog-add-btn" type="button" onClick={handleAddProduct}>
                     + Add Product
                   </button>
                 </div>
@@ -387,7 +680,9 @@ const Admin: React.FC = () => {
                         ×
                       </button>
                     </div>
-                    {product.badge && <div className={`sidebar-item-badge ${getBadgeClass(product.badge)}`}>{product.badge}</div>}
+                    {product.badge && (
+                      <div className={`sidebar-item-badge ${getBadgeClass(product.badge)}`}>{product.badge}</div>
+                    )}
                     <div className="catalog-card-model">Model: {product.model}</div>
                   </button>
                 ))}
@@ -400,544 +695,576 @@ const Admin: React.FC = () => {
         </main>
       </div>
 
-      {activeProductId && fullProduct ? (
+      {activeProductId && fullProduct && currentProduct ? (
         <div className="editor-page-shell">
           <div className="editor-page">
-            <>
-              <div className="editor-header">
-                <div className="editor-header-left">
-                  <button type="button" className="editor-back-btn" onClick={handleBackToProducts}>
-                    {'← Back to Products'}
-                  </button>
-                  <h2>{productDraft?.title || fullProduct.product.title}</h2>
-                  <div className="editor-subtitle">
-                    ID: {fullProduct.product.id} | SKU: {productDraft?.sku || fullProduct.product.sku || 'N/A'}
-                  </div>
+            <div className="editor-header">
+              <div className="editor-header-left">
+                <button type="button" className="editor-back-btn" onClick={handleBackToProducts}>
+                  ← Back to Products
+                </button>
+                <h2>{currentProduct.title || fullProduct.product.title}</h2>
+                <div className="editor-subtitle">
+                  ID: {fullProduct.product.id} | SKU: {currentProduct.sku || fullProduct.product.sku || 'N/A'}
                 </div>
-                <button
-                  type="button"
-                  className="editor-save-all"
-                  onClick={handleSaveProduct}
-                  disabled={!hasUnsavedProductChanges || savingProduct}
-                >
-                  {savingProduct ? 'Saving...' : hasUnsavedProductChanges ? 'Save Changes' : 'Saved'}
-                </button>
               </div>
+              <button
+                type="button"
+                className="editor-save-all"
+                onClick={handleSaveProduct}
+                disabled={!hasUnsavedChanges || savingProduct}
+              >
+                {savingProduct ? 'Saving...' : hasUnsavedChanges ? 'Save Changes' : 'Saved'}
+              </button>
+            </div>
 
-              <div className="editor-tabs">
-                <button className={`editor-tab ${activeTab === 'info' ? 'active' : ''}`} onClick={() => setActiveTab('info')}>
-                  Card Info
-                </button>
-                <button className={`editor-tab ${activeTab === 'specs' ? 'active' : ''}`} onClick={() => setActiveTab('specs')}>
-                  Spec Sections
-                </button>
-                <button className={`editor-tab ${activeTab === 'parts' ? 'active' : ''}`} onClick={() => setActiveTab('parts')}>
-                  Parts List
-                </button>
-                <button
-                  className={`editor-tab ${activeTab === 'downloads' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('downloads')}
-                >
-                  Downloads
-                </button>
-              </div>
-              <div className="editor-content">
-                {activeTab === 'info' && (
-                  <div className="form-section">
-                    <div className="form-section-title">General Information</div>
-                    <div className="form-grid">
-                      <div className="form-group">
-                        <label className="form-label">Title</label>
-                        <input className="form-input" value={productDraft?.title || ''} onChange={(e) => handleUpdateProductDraft('title', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Model</label>
-                        <input className="form-input" value={productDraft?.model || ''} onChange={(e) => handleUpdateProductDraft('model', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Category</label>
-                        <select className="form-select" value={productDraft?.category || ''} onChange={(e) => handleUpdateProductDraft('category', e.target.value)}>
-                          <option value="Server Boards">Server Boards</option>
-                          <option value="Workstation Boards">Workstation Boards</option>
-                          <option value="GPU Systems">GPU Systems</option>
-                          <option value="Storage Servers">Storage Servers</option>
-                        </select>
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Badge</label>
-                        <select className="form-select" value={productDraft?.badge || ''} onChange={(e) => handleUpdateProductDraft('badge', e.target.value || null)}>
-                          <option value="">None</option>
-                          <option value="NEW">NEW</option>
-                          <option value="AI READY">AI READY</option>
-                          <option value="BESTSELLER">BESTSELLER</option>
-                        </select>
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Eyebrow (Red Label)</label>
-                        <input
-                          className="form-input"
-                          placeholder="e.g., ENTERPRISE SERVER MOTHERBOARD"
-                          value={productDraft?.eyebrow || ''}
-                          onChange={(e) => handleUpdateProductDraft('eyebrow', e.target.value || null)}
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Subtitle</label>
-                        <input
-                          className="form-input"
-                          placeholder={'e.g., Dual 4th Gen Xeon Scalable - E-ATX, 12" x 13"'}
-                          value={productDraft?.subtitle || ''}
-                          onChange={(e) => handleUpdateProductDraft('subtitle', e.target.value || null)}
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Featured</label>
-                        <select className="form-select" value={productDraft?.featured ? 'yes' : 'no'} onChange={(e) => handleUpdateProductDraft('featured', e.target.value === 'yes')}>
-                          <option value="no">No</option>
-                          <option value="yes">Yes</option>
-                        </select>
-                      </div>
-                      <div className="form-group span-2">
-                        <label className="form-label">Description</label>
-                        <textarea className="form-textarea" value={productDraft?.description || ''} onChange={(e) => handleUpdateProductDraft('description', e.target.value)} />
-                      </div>
-                      <div className="form-group span-2">
-                        <label className="form-label">Product Images</label>
-                        <div className="image-slot-grid">
-                          {IMAGE_SLOTS.slice(0, numImageFields).map((slot) => {
-                            const currentUrl = productDraft?.[slot.field] || fullProduct.product[slot.field];
-                            const selectedFile = selectedImageFiles[slot.key];
-                            return (
-                              <div key={slot.key} className="image-slot-card">
-                                <div className="image-slot-head">
-                                  <span>{slot.label}</span>
-                                  <div className="image-slot-actions">
-                                    <div className="image-eye-wrapper">
-                                      <button
-                                        className="image-eye-icon"
-                                        type="button"
-                                        title={currentUrl ? 'Preview image' : 'No image uploaded'}
-                                      >
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                                          <circle cx="12" cy="12" r="3"></circle>
-                                        </svg>
-                                      </button>
-                                      <div className="image-preview-tooltip">
-                                        {currentUrl ? (
-                                          <img src={resolveImageUrl(currentUrl)} alt={`${fullProduct.product.title} ${slot.label}`} />
-                                        ) : (
-                                          <svg width="150" height="150" viewBox="0 0 150 150" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ background: '#f0f0f0' }}>
-                                            <rect width="150" height="150" fill="#f5f5f5" />
-                                            <circle cx="75" cy="55" r="20" fill="#ddd" stroke="#999" strokeWidth="1" />
-                                            <path d="M20 130 L50 90 L80 110 L130 40" stroke="#999" strokeWidth="2" fill="none" />
-                                            <text x="75" y="140" fontSize="12" textAnchor="middle" fill="#999">
-                                              No image
-                                            </text>
-                                          </svg>
-                                        )}
-                                      </div>
-                                    </div>
-                                    {currentUrl && (
-                                      <button
-                                        className="btn btn-danger btn-icon btn-xs"
-                                        type="button"
-                                        onClick={() => handleDeleteImage(slot.key)}
-                                        disabled={imageDeletingId === slot.key}
-                                        title="Delete image"
-                                        style={{ fontSize: '12px', padding: '4px 6px', height: 'auto' }}
-                                      >
-                                        {imageDeletingId === slot.key ? '...' : '×'}
-                                      </button>
-                                    )}
-                                    <span className="image-slot-status">{currentUrl ? 'Uploaded' : 'SVG fallback'}</span>
-                                  </div>
-                                </div>
-                                <input
-                                  className="form-input"
-                                  type="file"
-                                  accept="image/*"
-                                  onChange={(e) => setSelectedImageFiles((prev) => ({ ...prev, [slot.key]: e.target.files?.[0] || null }))}
-                                />
-                                <div className="form-help-row">
-                                  <span className="form-help-text">{selectedFile ? `Selected: ${selectedFile.name}` : 'Choose a local file'}</span>
-                                  <button className="btn btn-secondary btn-sm" type="button" onClick={() => handleUploadImage(slot.key)} disabled={imageUploading}>
-                                    {imageUploading ? 'Uploading...' : 'Upload'}
-                                  </button>
+            <div className="editor-tabs">
+              <button className={`editor-tab ${activeTab === 'info' ? 'active' : ''}`} onClick={() => setActiveTab('info')}>
+                Card Info
+              </button>
+              <button className={`editor-tab ${activeTab === 'specs' ? 'active' : ''}`} onClick={() => setActiveTab('specs')}>
+                Spec Sections
+              </button>
+              <button className={`editor-tab ${activeTab === 'parts' ? 'active' : ''}`} onClick={() => setActiveTab('parts')}>
+                Parts List
+              </button>
+              <button
+                className={`editor-tab ${activeTab === 'downloads' ? 'active' : ''}`}
+                onClick={() => setActiveTab('downloads')}
+              >
+                Downloads
+              </button>
+            </div>
+
+            <div className="editor-content">
+              {activeTab === 'info' && (
+                <div className="form-section">
+                  <div className="form-section-title">General Information</div>
+                  <div className="form-grid">
+                    <div className="form-group">
+                      <label className="form-label">Title</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.title || ''}
+                        onChange={(e) => handleUpdateProductDraft('title', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Model</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.model || ''}
+                        onChange={(e) => handleUpdateProductDraft('model', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Category</label>
+                      <select
+                        className="form-select"
+                        value={currentProduct.category || 'Server Boards'}
+                        onChange={(e) => handleUpdateProductDraft('category', e.target.value)}
+                      >
+                        <option value="Server Boards">Server Boards</option>
+                        <option value="Workstation Boards">Workstation Boards</option>
+                        <option value="GPU Systems">GPU Systems</option>
+                        <option value="Storage Servers">Storage Servers</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Badge</label>
+                      <select
+                        className="form-select"
+                        value={currentProduct.badge || ''}
+                        onChange={(e) => handleUpdateProductDraft('badge', e.target.value || null)}
+                      >
+                        <option value="">None</option>
+                        <option value="NEW">NEW</option>
+                        <option value="AI READY">AI READY</option>
+                        <option value="BESTSELLER">BESTSELLER</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Eyebrow</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.eyebrow || ''}
+                        onChange={(e) => handleUpdateProductDraft('eyebrow', e.target.value || null)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Subtitle</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.subtitle || ''}
+                        onChange={(e) => handleUpdateProductDraft('subtitle', e.target.value || null)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Featured</label>
+                      <select
+                        className="form-select"
+                        value={currentProduct.featured ? 'yes' : 'no'}
+                        onChange={(e) => handleUpdateProductDraft('featured', e.target.value === 'yes')}
+                      >
+                        <option value="no">No</option>
+                        <option value="yes">Yes</option>
+                      </select>
+                    </div>
+                    <div className="form-group span-2">
+                      <label className="form-label">Description</label>
+                      <textarea
+                        className="form-textarea"
+                        value={currentProduct.description || ''}
+                        onChange={(e) => handleUpdateProductDraft('description', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group span-2">
+                      <label className="form-label">Product Images</label>
+                      <div className="image-slot-grid">
+                        {IMAGE_SLOTS.slice(0, numImageFields).map((slot) => {
+                          const currentUrl = currentProduct[slot.field] || fullProduct.product[slot.field];
+                          const selectedFile = selectedImageFiles[slot.key];
+
+                          return (
+                            <div key={slot.key} className="image-slot-card">
+                              <div className="image-slot-head">
+                                <span>{slot.label}</span>
+                                <div className="image-slot-actions">
+                                  {currentUrl ? (
+                                    <a
+                                      className="btn btn-secondary btn-sm"
+                                      href={resolveImageUrl(currentUrl)}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      Preview
+                                    </a>
+                                  ) : (
+                                    <span className="image-slot-status">No image</span>
+                                  )}
+                                  {currentUrl && (
+                                    <button
+                                      className="btn btn-danger btn-icon btn-xs"
+                                      type="button"
+                                      onClick={() => handleDeleteImage(slot.key)}
+                                      disabled={imageDeletingId === slot.key}
+                                    >
+                                      {imageDeletingId === slot.key ? '...' : '×'}
+                                    </button>
+                                  )}
                                 </div>
                               </div>
-                            );
-                          })}
-                        </div>
-                        {numImageFields < IMAGE_SLOTS.length && (
-                          <button className="btn btn-primary btn-sm" onClick={() => setNumImageFields((prev) => prev + 1)} type="button" style={{ marginTop: '12px' }}>
-                            + Add Image
-                          </button>
-                        )}
+                              <input
+                                className="form-input"
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) =>
+                                  setSelectedImageFiles((state) => ({
+                                    ...state,
+                                    [slot.key]: e.target.files?.[0] || null,
+                                  }))
+                                }
+                              />
+                              <div className="form-help-row">
+                                <span className="form-help-text">
+                                  {selectedFile ? `Selected: ${selectedFile.name}` : 'Choose a local file'}
+                                </span>
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  type="button"
+                                  onClick={() => handleUploadImage(slot.key)}
+                                  disabled={imageUploading}
+                                >
+                                  {imageUploading ? 'Uploading...' : 'Upload'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
+                      {numImageFields < IMAGE_SLOTS.length && (
+                        <button
+                          className="btn btn-primary btn-sm"
+                          type="button"
+                          style={{ marginTop: '12px' }}
+                          onClick={() => setNumImageFields((current) => current + 1)}
+                        >
+                          + Add Image
+                        </button>
+                      )}
                     </div>
+                  </div>
 
-                    <div className="form-section-title" style={{ marginTop: '20px' }}>
-                      Identifiers
+                  <div className="form-section-title" style={{ marginTop: '20px' }}>
+                    Identifiers
+                  </div>
+                  <div className="form-grid cols-3">
+                    <div className="form-group">
+                      <label className="form-label">SKU</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.sku || ''}
+                        onChange={(e) => handleUpdateProductDraft('sku', e.target.value)}
+                      />
                     </div>
-                    <div className="form-grid cols-3">
-                      <div className="form-group">
-                        <label className="form-label">SKU</label>
-                        <input className="form-input" value={productDraft?.sku || ''} onChange={(e) => handleUpdateProductDraft('sku', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">MPN</label>
-                        <input className="form-input" value={productDraft?.mpn || ''} onChange={(e) => handleUpdateProductDraft('mpn', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">EAN</label>
-                        <input className="form-input" value={productDraft?.ean || ''} onChange={(e) => handleUpdateProductDraft('ean', e.target.value)} />
-                      </div>
+                    <div className="form-group">
+                      <label className="form-label">MPN</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.mpn || ''}
+                        onChange={(e) => handleUpdateProductDraft('mpn', e.target.value)}
+                      />
                     </div>
+                    <div className="form-group">
+                      <label className="form-label">EAN</label>
+                      <input
+                        className="form-input"
+                        value={currentProduct.ean || ''}
+                        onChange={(e) => handleUpdateProductDraft('ean', e.target.value)}
+                      />
+                    </div>
+                  </div>
 
-                    <div className="form-section-title" style={{ marginTop: '20px' }}>
-                      Key Features (Product Specs)
-                    </div>
-                    <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
-                      These specs appear as chips on the product card in this order.
-                    </p>
-                    <table className="inline-table" style={{ width: '100%' }}>
-                      <thead>
-                        <tr>
-                          <th>Spec Label</th>
-                          <th style={{ width: '80px' }}>Action</th>
+                  <div className="form-section-title" style={{ marginTop: '20px' }}>
+                    Key Features (Product Specs)
+                  </div>
+                  <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
+                    These specs appear as chips on the product card in this order.
+                  </p>
+                  <table className="inline-table" style={{ width: '100%' }}>
+                    <thead>
+                      <tr>
+                        <th>Spec Label</th>
+                        <th style={{ width: '80px' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {specsDraft.map((spec: any) => (
+                        <tr key={spec.id}>
+                          <td>
+                            <input
+                              className="form-input"
+                              value={spec.label || ''}
+                              onChange={(e) => handleUpdateSpecDraft(String(spec.id), e.target.value)}
+                            />
+                          </td>
+                          <td>
+                            <button
+                              className="btn btn-danger btn-icon"
+                              type="button"
+                              onClick={() => handleDeleteSpecDraft(String(spec.id))}
+                            >
+                              ×
+                            </button>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {fullProduct.product.specs &&
-                          fullProduct.product.specs
-                            .sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
-                            .map((spec: any, idx: number) => (
-                              <tr key={spec.id}>
+                      ))}
+                    </tbody>
+                  </table>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    style={{ marginTop: '12px' }}
+                    onClick={handleAddSpecDraft}
+                  >
+                    + Add Spec
+                  </button>
+                </div>
+              )}
+
+              {activeTab === 'specs' && (
+                <div className="form-section">
+                  <div className="form-section-title">Specification Sections</div>
+                  <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
+                    Manage sections and rows for the Specifications page.
+                  </p>
+
+                  {specSectionsDraft.map((section: any) => (
+                    <div key={section.id} className="spec-section-block">
+                      <div className="spec-section-head">
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: '12px', flex: 1 }}>
+                          <input
+                            className="form-input"
+                            placeholder="Section name"
+                            value={section.section_name || ''}
+                            onChange={(e) => handleUpdateSectionDraft(String(section.id), 'section_name', e.target.value)}
+                          />
+                          <input
+                            className="form-input"
+                            placeholder="Tab name"
+                            value={section.tab_name || ''}
+                            onChange={(e) => handleUpdateSectionDraft(String(section.id), 'tab_name', e.target.value)}
+                          />
+                        </div>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          type="button"
+                          onClick={() => handleDeleteSectionDraft(String(section.id))}
+                        >
+                          Delete Section
+                        </button>
+                      </div>
+
+                      <div className="spec-section-body">
+                        <table className="inline-table">
+                          <thead>
+                            <tr>
+                              <th>Label</th>
+                              <th>Value</th>
+                              <th style={{ width: '50px' }} />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {section.rows.map((row: any) => (
+                              <tr key={row.id}>
                                 <td>
-                                  <input className="form-input" defaultValue={spec.label} id={`spec-label-${spec.id}`} />
+                                  <input
+                                    className="form-input"
+                                    value={row.label || ''}
+                                    onChange={(e) =>
+                                      handleUpdateSectionRowDraft(
+                                        String(section.id),
+                                        String(row.id),
+                                        'label',
+                                        e.target.value
+                                      )
+                                    }
+                                  />
                                 </td>
-                                <td style={{ display: 'flex', gap: '6px' }}>
-                                  <button
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={async () => {
-                                      const label = (document.getElementById(`spec-label-${spec.id}`) as HTMLInputElement).value;
-                                      if (label) {
-                                        await api.specs.update(spec.id, { label, sort_order: idx });
-                                        showToast('Spec updated');
-                                        loadFullProduct(activeProductId!);
-                                      }
-                                    }}
-                                  >
-                                    Save
-                                  </button>
+                                <td>
+                                  <input
+                                    className="form-input"
+                                    value={row.value || ''}
+                                    onChange={(e) =>
+                                      handleUpdateSectionRowDraft(
+                                        String(section.id),
+                                        String(row.id),
+                                        'value',
+                                        e.target.value
+                                      )
+                                    }
+                                  />
+                                </td>
+                                <td>
                                   <button
                                     className="btn btn-danger btn-icon"
-                                    onClick={() => {
-                                      if (window.confirm('Delete this spec?')) {
-                                        api.specs.delete(spec.id).then(() => {
-                                          showToast('Spec deleted');
-                                          loadFullProduct(activeProductId!);
-                                        });
-                                      }
-                                    }}
+                                    type="button"
+                                    onClick={() => handleDeleteSectionRowDraft(String(section.id), String(row.id))}
                                   >
                                     ×
                                   </button>
                                 </td>
                               </tr>
                             ))}
-                        <tr>
-                          <td>
-                            <input id="new-spec-label" className="form-input" placeholder="e.g., Dual LGA4677" />
-                          </td>
-                          <td>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={async () => {
-                                const label = (document.getElementById('new-spec-label') as HTMLInputElement).value;
-                                const nextOrder = fullProduct.product.specs ? fullProduct.product.specs.length : 0;
-                                if (label) {
-                                  await api.specs.add(activeProductId!, { label, sort_order: nextOrder });
-                                  (document.getElementById('new-spec-label') as HTMLInputElement).value = '';
-                                  showToast('Spec added');
-                                  loadFullProduct(activeProductId!);
-                                }
-                              }}
-                            >
-                              Add
-                            </button>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {activeTab === 'specs' && (
-                  <div className="form-section">
-                    <div className="form-section-title">Specification Sections</div>
-                    <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
-                      Manage sections and rows for the Specifications page.
-                    </p>
-                    {fullProduct.spec_sections.map((sec: any) => (
-                      <div key={sec.id} className="spec-section-block">
-                        <div className="spec-section-head">
-                          <div className="spec-section-head-label">
-                            {sec.section_name} ({sec.tab_name})
-                          </div>
-                          <button className="btn btn-danger btn-sm" onClick={() => api.sections.delete(sec.id).then(() => loadFullProduct(activeProductId!))}>
-                            Delete Section
-                          </button>
-                        </div>
-                        <div className="spec-section-body">
-                          <table className="inline-table">
-                            <thead>
-                              <tr>
-                                <th>Label</th>
-                                <th>Value</th>
-                                <th></th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {sec.rows.map((row: any) => (
-                                <tr key={row.id}>
-                                  <td>
-                                    <input className="form-input" defaultValue={row.label} onBlur={(e) => api.rows.update(row.id, { label: e.target.value })} />
-                                  </td>
-                                  <td>
-                                    <input className="form-input" defaultValue={row.value} onBlur={(e) => api.rows.update(row.id, { value: e.target.value })} />
-                                  </td>
-                                  <td>
-                                    <button className="btn btn-danger btn-icon" onClick={() => api.rows.delete(row.id).then(() => loadFullProduct(activeProductId!))}>
-                                      ×
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                              <tr>
-                                <td>
-                                  <input id={`new-lbl-${sec.id}`} className="form-input" placeholder="New Label" />
-                                </td>
-                                <td>
-                                  <input id={`new-val-${sec.id}`} className="form-input" placeholder="New Value" />
-                                </td>
-                                <td>
-                                  <button
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={async () => {
-                                      const lbl = (document.getElementById(`new-lbl-${sec.id}`) as HTMLInputElement).value;
-                                      const val = (document.getElementById(`new-val-${sec.id}`) as HTMLInputElement).value;
-                                      if (lbl && val) {
-                                        await api.rows.add(sec.id, { label: lbl, value: val });
-                                        loadFullProduct(activeProductId!);
-                                      }
-                                    }}
-                                  >
-                                    Add
-                                  </button>
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
+                          </tbody>
+                        </table>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          type="button"
+                          style={{ marginTop: '12px' }}
+                          onClick={() => handleAddSectionRowDraft(String(section.id))}
+                        >
+                          + Add Row
+                        </button>
                       </div>
-                    ))}
-                    <button
-                      className="btn btn-primary"
-                      onClick={async () => {
-                        const name = prompt('Section Name:');
-                        const tab = prompt('Tab Name (overview/specs):', 'specs');
-                        if (name && tab) {
-                          await api.sections.add(activeProductId!, { section_name: name, tab_name: tab });
-                          loadFullProduct(activeProductId!);
-                        }
-                      }}
-                    >
-                      + Add Section
-                    </button>
-                  </div>
-                )}
+                    </div>
+                  ))}
 
-                {activeTab === 'parts' && (
-                  <div className="form-section">
-                    <div className="form-section-title">Parts List</div>
-                    <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
-                      Manage the list of parts and their included status.
-                    </p>
-                    <table className="inline-table">
-                      <thead>
-                        <tr>
-                          <th>Part No.</th>
-                          <th>Description</th>
-                          <th style={{ width: '80px', textAlign: 'center' }}>Included</th>
-                          <th style={{ width: '40px' }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {fullProduct.parts.map((p: any) => (
-                          <tr key={p.id}>
-                            <td>
-                              <input className="form-input" defaultValue={p.part_number} onBlur={(e) => api.parts.update(p.id, { part_number: e.target.value })} />
-                            </td>
-                            <td>
-                              <input className="form-input" defaultValue={p.description} onBlur={(e) => api.parts.update(p.id, { description: e.target.value })} />
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              <input type="checkbox" defaultChecked={p.included} onChange={(e) => api.parts.update(p.id, { included: e.target.checked })} />
-                            </td>
-                            <td>
-                              <button className="btn btn-danger btn-icon" onClick={() => api.parts.delete(p.id).then(() => loadFullProduct(activeProductId!))}>
-                                ×
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                        <tr>
+                  <button className="btn btn-primary" type="button" onClick={handleAddSectionDraft}>
+                    + Add Section
+                  </button>
+                </div>
+              )}
+
+              {activeTab === 'parts' && (
+                <div className="form-section">
+                  <div className="form-section-title">Parts List</div>
+                  <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
+                    Manage the list of parts and their included status.
+                  </p>
+                  <table className="inline-table">
+                    <thead>
+                      <tr>
+                        <th>Part No.</th>
+                        <th>Description</th>
+                        <th style={{ width: '80px', textAlign: 'center' }}>Included</th>
+                        <th style={{ width: '40px' }} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partsDraft.map((part: any) => (
+                        <tr key={part.id}>
                           <td>
-                            <input id="new-part-no" className="form-input" placeholder="Part Number" />
+                            <input
+                              className="form-input"
+                              value={part.part_number || ''}
+                              onChange={(e) => handleUpdatePartDraft(String(part.id), 'part_number', e.target.value)}
+                            />
                           </td>
                           <td>
-                            <input id="new-part-desc" className="form-input" placeholder="Description" />
+                            <input
+                              className="form-input"
+                              value={part.description || ''}
+                              onChange={(e) => handleUpdatePartDraft(String(part.id), 'description', e.target.value)}
+                            />
                           </td>
                           <td style={{ textAlign: 'center' }}>
-                            <input id="new-part-inc" type="checkbox" defaultChecked={true} />
+                            <input
+                              type="checkbox"
+                              checked={!!part.included}
+                              onChange={(e) => handleUpdatePartDraft(String(part.id), 'included', e.target.checked)}
+                            />
                           </td>
                           <td>
                             <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={async () => {
-                                const pn = (document.getElementById('new-part-no') as HTMLInputElement).value;
-                                const desc = (document.getElementById('new-part-desc') as HTMLInputElement).value;
-                                const inc = (document.getElementById('new-part-inc') as HTMLInputElement).checked;
-                                if (pn && desc) {
-                                  await api.parts.add(activeProductId!, { part_number: pn, description: desc, included: inc });
-                                  loadFullProduct(activeProductId!);
-                                }
-                              }}
+                              className="btn btn-danger btn-icon"
+                              type="button"
+                              onClick={() => handleDeletePartDraft(String(part.id))}
                             >
-                              Add
+                              ×
                             </button>
                           </td>
                         </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                      ))}
+                    </tbody>
+                  </table>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    style={{ marginTop: '12px' }}
+                    onClick={handleAddPartDraft}
+                  >
+                    + Add Part
+                  </button>
+                </div>
+              )}
 
-                {activeTab === 'downloads' && (
-                  <div className="form-section">
-                    <div className="form-section-title">Downloads & Resources</div>
-                    <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
-                      Manage product downloads like manuals, BIOS, and drivers.
-                    </p>
-                    <table className="inline-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '120px' }}>Section</th>
-                          <th style={{ width: '150px' }}>Title</th>
-                          <th>Description</th>
-                          <th style={{ width: '100px' }}>Version</th>
-                          <th style={{ width: '100px' }}>Date</th>
-                          <th style={{ width: '80px' }}>Size</th>
-                          <th style={{ width: '150px' }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {fullProduct.downloads.map((dl: any) => (
-                          <tr key={dl.id}>
-                            <td>
-                              <input className="form-input" defaultValue={dl.section} onBlur={(e) => api.downloads.update(dl.id, { section: e.target.value })} />
-                            </td>
-                            <td>
-                              <input className="form-input" defaultValue={dl.title} onBlur={(e) => api.downloads.update(dl.id, { title: e.target.value })} />
-                            </td>
-                            <td>
-                              <input className="form-input" defaultValue={dl.description} onBlur={(e) => api.downloads.update(dl.id, { description: e.target.value })} />
-                            </td>
-                            <td>
-                              <input className="form-input" defaultValue={dl.version || ''} onBlur={(e) => api.downloads.update(dl.id, { version: e.target.value })} />
-                            </td>
-                            <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>{dl.release_date || '-'}</td>
-                            <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>{dl.size || '-'}</td>
-                            <td style={{ display: 'flex', gap: '4px', alignItems: 'center', justifyContent: 'flex-end' }}>
-                              <div style={{ display: 'flex', gap: '4px' }}>
-                                <input type="file" id={`dl-file-input-${dl.id}`} style={{ display: 'none' }} onChange={(e) => handleDownloadFileSelect(dl.id, e)} />
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => document.getElementById(`dl-file-input-${dl.id}`)?.click()}
-                                  disabled={downloadUploadingId === dl.id}
-                                  title="Upload file"
-                                >
-                                  {downloadUploadingId === dl.id ? '...' : '↑'}
-                                </button>
-                                <button
-                                  className={`btn btn-primary btn-sm ${downloadSelectedFiles[dl.id] ? 'btn-pulse' : ''}`}
-                                  onClick={() => handleUploadDownloadFile(dl.id)}
-                                  disabled={downloadUploadingId === dl.id}
-                                  title="Confirm upload"
-                                >
-                                  {downloadUploadingId === dl.id ? '...' : '✓'}
-                                </button>
-                                <button className="btn btn-danger btn-icon" onClick={() => api.downloads.delete(dl.id).then(() => loadFullProduct(activeProductId!))}>
-                                  ×
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                        <tr>
+              {activeTab === 'downloads' && (
+                <div className="form-section">
+                  <div className="form-section-title">Downloads & Resources</div>
+                  <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
+                    Manage product downloads like manuals, BIOS, and drivers.
+                  </p>
+                  <table className="inline-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '120px' }}>Section</th>
+                        <th style={{ width: '180px' }}>Title</th>
+                        <th>Description</th>
+                        <th style={{ width: '110px' }}>Version</th>
+                        <th style={{ width: '100px' }}>Date</th>
+                        <th style={{ width: '80px' }}>Size</th>
+                        <th style={{ width: '190px' }} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {downloadsDraft.map((download: any) => (
+                        <tr key={download.id}>
                           <td>
-                            <input id="new-dl-sec" className="form-input" placeholder="e.g. BIOS" />
+                            <input
+                              className="form-input"
+                              value={download.section || ''}
+                              onChange={(e) =>
+                                handleUpdateDownloadDraft(String(download.id), 'section', e.target.value)
+                              }
+                            />
                           </td>
                           <td>
-                            <input id="new-dl-title" className="form-input" placeholder="Title" />
+                            <input
+                              className="form-input"
+                              value={download.title || ''}
+                              onChange={(e) =>
+                                handleUpdateDownloadDraft(String(download.id), 'title', e.target.value)
+                              }
+                            />
                           </td>
                           <td>
-                            <input id="new-dl-desc" className="form-input" placeholder="Description" />
+                            <input
+                              className="form-input"
+                              value={download.description || ''}
+                              onChange={(e) =>
+                                handleUpdateDownloadDraft(String(download.id), 'description', e.target.value)
+                              }
+                            />
                           </td>
                           <td>
-                            <input id="new-dl-ver" className="form-input" placeholder="Version" />
+                            <input
+                              className="form-input"
+                              value={download.version || ''}
+                              onChange={(e) =>
+                                handleUpdateDownloadDraft(String(download.id), 'version', e.target.value)
+                              }
+                            />
                           </td>
-                          <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>-</td>
-                          <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>-</td>
-                          <td style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={async () => {
-                                const sec = (document.getElementById('new-dl-sec') as HTMLInputElement).value;
-                                const title = (document.getElementById('new-dl-title') as HTMLInputElement).value;
-                                const desc = (document.getElementById('new-dl-desc') as HTMLInputElement).value;
-                                const ver = (document.getElementById('new-dl-ver') as HTMLInputElement).value;
-                                if (sec && title) {
-                                  await api.downloads.add(activeProductId!, {
-                                    section: sec,
-                                    title,
-                                    description: desc,
-                                    version: ver,
-                                  });
-                                  loadFullProduct(activeProductId!);
+                          <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>
+                            {download.release_date || '-'}
+                          </td>
+                          <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>{download.size || '-'}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                              <input
+                                type="file"
+                                id={`dl-file-input-${download.id}`}
+                                style={{ display: 'none' }}
+                                onChange={(e) => handleDownloadFileSelect(download.id, e)}
+                              />
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                type="button"
+                                onClick={() => document.getElementById(`dl-file-input-${download.id}`)?.click()}
+                                disabled={
+                                  String(download.id).startsWith('tmp-') ||
+                                  downloadUploadingId === Number(download.id)
                                 }
-                              }}
-                            >
-                              Add
-                            </button>
+                              >
+                                {String(download.id).startsWith('tmp-') ? 'Save first' : 'Choose'}
+                              </button>
+                              <button
+                                className={`btn btn-primary btn-sm ${
+                                  downloadSelectedFiles[String(download.id)] ? 'btn-pulse' : ''
+                                }`}
+                                type="button"
+                                onClick={() => handleUploadDownloadFile(download.id)}
+                                disabled={
+                                  String(download.id).startsWith('tmp-') ||
+                                  downloadUploadingId === Number(download.id)
+                                }
+                              >
+                                {downloadUploadingId === Number(download.id) ? '...' : 'Upload'}
+                              </button>
+                              <button
+                                className="btn btn-danger btn-icon"
+                                type="button"
+                                onClick={() => handleDeleteDownloadDraft(String(download.id))}
+                              >
+                                ×
+                              </button>
+                            </div>
                           </td>
                         </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </>
+                      ))}
+                    </tbody>
+                  </table>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    style={{ marginTop: '12px' }}
+                    onClick={handleAddDownloadDraft}
+                  >
+                    + Add Download
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
 
-
       {toast && (
         <div className="toast-container">
-          <div className={`toast toast-${toast.type}`}>{toast.type === 'success' ? '✓' : '⚠'} {toast.msg}</div>
+          <div className={`toast toast-${toast.type}`}>
+            {toast.type === 'success' ? '✓' : '⚠'} {toast.msg}
+          </div>
         </div>
       )}
     </div>
