@@ -30,7 +30,7 @@ try:
     cursor.close()
     connection.close()
     
-    print("\n✅ Cleanup complete! Only 'tyrone_validation' remains.")
+    print("\n✅ Cleanup complete! Only 'tyrone_product_validation' remains.")
     
 except pymysql.Error as e:
     print(f"❌ MySQL Error: {e}")

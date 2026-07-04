@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 # MySQL Connection String
 # Format: mysql+pymysql://username:password@localhost/database_name
-DATABASE_URL = "mysql+pymysql://root:@localhost/tyrone_validation"
+DATABASE_URL = "mysql+pymysql://root:@localhost/tyrone_product_validation"
 
 engine = create_engine(
     DATABASE_URL,

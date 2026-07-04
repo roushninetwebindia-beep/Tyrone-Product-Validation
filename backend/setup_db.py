@@ -7,7 +7,7 @@ import pymysql
 from pymysql.err import DatabaseError
 
 def create_database():
-    """Create the tyrone_validation database if it doesn't exist"""
+    """Create the tyrone_product_validation database if it doesn't exist"""
     
     try:
         # Connect to MySQL server (without specifying a database)
@@ -24,9 +24,9 @@ def create_database():
         try:
             with connection.cursor() as cursor:
                 # Create database if not exists
-                cursor.execute("CREATE DATABASE IF NOT EXISTS tyrone_validation")
+                cursor.execute("CREATE DATABASE IF NOT EXISTS tyrone_product_validation")
                 connection.commit()
-                print("✓ Database 'tyrone_validation' created (or already exists)")
+                print("✓ Database 'tyrone_product_validation' created (or already exists)")
         
         finally:
             connection.close()
