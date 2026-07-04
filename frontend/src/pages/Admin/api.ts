@@ -64,6 +64,7 @@ export const api = {
   products: {
     list:   ()                    => req<any[]>('GET',    '/products/'),
     get:    (id: number)          => req<any>  ('GET',    `/products/${id}`),
+    full:   (id: number)          => req<any>  ('GET',    `/admin/products/${id}/full`),
     create: (body: any)           => req<any>  ('POST',   '/admin/products', body),
     update: (id: number, b: any)  => req<any>  ('PUT',    `/admin/products/${id}`, b),
     delete: (id: number)          => req<any>  ('DELETE', `/admin/products/${id}`),

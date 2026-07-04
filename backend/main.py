@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from auth import ensure_admin_user
-from database import engine, ensure_product_image_url_column
+from database import engine, ensure_download_visibility_column, ensure_product_image_url_column
 from models import Base
 from routers import products, specifications, admin, auth
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 # Auto-create tables on startup (idempotent)
 Base.metadata.create_all(bind=engine)
 ensure_product_image_url_column()
+ensure_download_visibility_column()
 with Session(engine) as db:
     ensure_admin_user(db)
 

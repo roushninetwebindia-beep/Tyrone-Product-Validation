@@ -89,6 +89,7 @@ class DownloadOut(_ORM):
     title: str
     description: str
     version: str | None
+    is_visible: bool
     release_date: str | None
     size: str | None
     icon_type: str | None

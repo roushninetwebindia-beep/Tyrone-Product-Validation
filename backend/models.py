@@ -155,6 +155,7 @@ class Download(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    is_visible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     release_date: Mapped[str | None] = mapped_column(String(50), nullable=True)
     size: Mapped[str | None] = mapped_column(String(50), nullable=True)
     icon_type: Mapped[str | None] = mapped_column(String(20), nullable=True)   # 'red'|'blue'|'navy'

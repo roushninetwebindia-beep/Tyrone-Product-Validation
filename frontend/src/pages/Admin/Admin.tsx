@@ -121,7 +121,7 @@ const Admin: React.FC = () => {
 
   const loadFullProduct = async (id: number) => {
     try {
-      const data = await api.specifications.full(id);
+      const data = await api.products.full(id);
       const nextProduct = clone(data.product);
       const nextSpecs = clone(data.product.specs || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0));
       const nextSections = clone(data.spec_sections || []);
@@ -369,6 +369,7 @@ const Admin: React.FC = () => {
         title: '',
         description: '',
         version: '',
+        is_visible: true,
         release_date: null,
         size: null,
       },
@@ -505,10 +506,11 @@ const Admin: React.FC = () => {
         const title = (download.title || '').trim();
         const description = (download.description || '').trim();
         const version = (download.version || '').trim();
+        const isVisible = download.is_visible !== false;
         if (!section && !title && !description && !version) continue;
 
         if (String(download.id).startsWith('tmp-')) {
-          await api.downloads.add(activeProductId, { section, title, description, version });
+          await api.downloads.add(activeProductId, { section, title, description, version, is_visible: isVisible });
           continue;
         }
 
@@ -518,9 +520,10 @@ const Admin: React.FC = () => {
           originalDownload.section !== section ||
           originalDownload.title !== title ||
           originalDownload.description !== description ||
-          (originalDownload.version || '') !== version
+          (originalDownload.version || '') !== version ||
+          originalDownload.is_visible !== isVisible
         ) {
-          await api.downloads.update(download.id, { section, title, description, version });
+          await api.downloads.update(download.id, { section, title, description, version, is_visible: isVisible });
         }
       }
 
@@ -1269,12 +1272,21 @@ const Admin: React.FC = () => {
               {activeTab === 'downloads' && (
                 <div className="form-section">
                   <div className="form-section-title">Downloads & Resources</div>
-                  <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
-                    Manage product downloads like manuals, BIOS, and drivers.
-                  </p>
-                  <table className="inline-table">
+                  <div className="downloads-admin-intro">
+                    <div>
+                      <p className="downloads-admin-copy">
+                        Manage product downloads like manuals, BIOS, and drivers.
+                      </p>
+                      <span className="downloads-admin-note">
+                        Hidden files stay editable here but disappear from the public product page.
+                      </span>
+                    </div>
+                  </div>
+                  <div className="downloads-table-wrap">
+                  <table className="inline-table downloads-inline-table">
                     <thead>
                       <tr>
+                        <th style={{ width: '110px' }}>Status</th>
                         <th style={{ width: '120px' }}>Section</th>
                         <th style={{ width: '180px' }}>Title</th>
                         <th>Description</th>
@@ -1286,7 +1298,35 @@ const Admin: React.FC = () => {
                     </thead>
                     <tbody>
                       {downloadsDraft.map((download: any) => (
-                        <tr key={download.id}>
+                        <tr
+                          key={download.id}
+                          className={download.is_visible === false ? 'download-row-hidden' : 'download-row-live'}
+                        >
+                          <td>
+                            <div className="download-status-cell">
+                              <select
+                                className="form-input"
+                                value={download.is_visible === false ? 'hidden' : 'visible'}
+                                onChange={(e) =>
+                                  handleUpdateDownloadDraft(
+                                    String(download.id),
+                                    'is_visible',
+                                    e.target.value === 'visible'
+                                  )
+                                }
+                              >
+                                <option value="visible">Visible</option>
+                                <option value="hidden">Hidden</option>
+                              </select>
+                              <span
+                                className={`download-visibility-badge ${
+                                  download.is_visible === false ? 'is-hidden' : 'is-live'
+                                }`}
+                              >
+                                {download.is_visible === false ? 'Hidden on site' : 'Live on site'}
+                              </span>
+                            </div>
+                          </td>
                           <td>
                             <input
                               className="form-input"
@@ -1328,7 +1368,7 @@ const Admin: React.FC = () => {
                           </td>
                           <td style={{ fontSize: '12px', color: 'var(--text-mid)' }}>{download.size || '-'}</td>
                           <td>
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                            <div className="download-actions-row">
                               <input
                                 type="file"
                                 id={`dl-file-input-${download.id}`}
@@ -1372,6 +1412,7 @@ const Admin: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                   <button
                     className="btn btn-secondary btn-sm"
                     type="button"

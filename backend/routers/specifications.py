@@ -49,7 +49,7 @@ def get_specifications(product_id: int, db: Session = Depends(get_db)):
 
     downloads = (
         db.query(Download)
-        .filter(Download.product_id == product_id)
+        .filter(Download.product_id == product_id, Download.is_visible == True)
         .order_by(Download.sort_order)
         .all()
     )
@@ -105,7 +105,7 @@ def get_downloads(product_id: int, db: Session = Depends(get_db)):
 
     downloads = (
         db.query(Download)
-        .filter(Download.product_id == product_id)
+        .filter(Download.product_id == product_id, Download.is_visible == True)
         .order_by(Download.sort_order)
         .all()
     )

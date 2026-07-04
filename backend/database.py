@@ -49,3 +49,18 @@ def ensure_product_image_url_column():
         for column_name in ["image_url", "side_image_url", "top_image_url", "internal_image_url", "io_image_url"]:
             if column_name not in column_names:
                 conn.exec_driver_sql(f"ALTER TABLE products ADD COLUMN {column_name} VARCHAR(500)")
+
+
+def ensure_download_visibility_column():
+    """Add download visibility flag for existing MySQL databases."""
+    if engine.dialect.name != "mysql":
+        return
+
+    with engine.begin() as conn:
+        result = conn.exec_driver_sql(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='downloads' AND TABLE_SCHEMA=DATABASE()"
+        ).fetchall()
+        column_names = {row[0] for row in result}
+
+        if "is_visible" not in column_names:
+            conn.exec_driver_sql("ALTER TABLE downloads ADD COLUMN is_visible BOOLEAN NOT NULL DEFAULT TRUE")

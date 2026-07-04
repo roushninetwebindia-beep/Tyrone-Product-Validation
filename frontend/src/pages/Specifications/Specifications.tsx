@@ -132,6 +132,8 @@ const Specifications: React.FC = () => {
     }
   };
 
+  void submitDriver;
+
   if (loading) {
     return <div style={{ padding: '100px', textAlign: 'center', color: '#fff' }}>Loading specifications...</div>;
   }
@@ -340,6 +342,13 @@ const Specifications: React.FC = () => {
       {activeTab === 'resources' && (
         <div className="tab-content active">
           <div className="section-wrap">
+            {downloads.length === 0 ? (
+              <div className="downloads-empty-state">
+                <div className="downloads-empty-mark">TV</div>
+                <h3>No public downloads available</h3>
+                <p>There are currently no visible files for this product. Check back later for updates.</p>
+              </div>
+            ) : null}
             {downloads.map((dl: any, idx: number) => {
               // Show section label if it's the first item or section changed
               const showSection = idx === 0 || dl.section !== downloads[idx - 1].section;
@@ -356,10 +365,13 @@ const Specifications: React.FC = () => {
                       <div className="dl-card-left">
                         <div className={`card-icon-wrap icon-${dl.icon_type || 'blue'}`}>⬡</div>
                         <div className="dl-info">
+                          <div className="dl-meta-head">
+                            <span className="dl-section-chip">{dl.section}</span>
+                            {dl.version ? <span className="dl-version-chip">Version {dl.version}</span> : null}
+                          </div>
                           <h3>{dl.title}</h3>
                           <p>{dl.description}</p>
                           <div className="tag-row">
-                            {dl.version && <span className="dl-tag">Ver: {dl.version}</span>}
                             {dl.release_date && <span className="dl-tag">Date: {dl.release_date}</span>}
                             {dl.size && <span className="dl-tag">Size: {dl.size}</span>}
                           </div>

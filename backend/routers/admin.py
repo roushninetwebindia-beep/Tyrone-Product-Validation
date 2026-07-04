@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from auth import require_admin_auth
 from database import get_db
 from models import Download, Part, Product, ProductSpec, SpecRow, SpecSection
+from schemas import DownloadOut, PartOut, ProductDetail, SpecSectionOut, SpecificationsOut
 
 router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(require_admin_auth)])
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
@@ -120,6 +121,7 @@ class DownloadCreate(BaseModel):
     title: str
     description: str
     version: str | None = None
+    is_visible: bool = True
     release_date: str | None = None
     size: str | None = None
     icon_type: str | None = None
@@ -132,6 +134,7 @@ class DownloadUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     version: str | None = None
+    is_visible: bool | None = None
     release_date: str | None = None
     size: str | None = None
     icon_type: str | None = None
@@ -154,6 +157,46 @@ def _get_product_or_404(product_id: int, db: Session) -> Product:
     if not p:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
     return p
+
+
+@router.get("/products/{product_id}/full", response_model=SpecificationsOut)
+def get_admin_product_full(product_id: int, db: Session = Depends(get_db)):
+    """Return the full editor payload, including hidden downloads."""
+    product = (
+        db.query(Product)
+        .options(selectinload(Product.specs))
+        .filter(Product.id == product_id)
+        .first()
+    )
+    if not product:
+        raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+
+    sections = (
+        db.query(SpecSection)
+        .options(selectinload(SpecSection.rows))
+        .filter(SpecSection.product_id == product_id)
+        .order_by(SpecSection.sort_order)
+        .all()
+    )
+    parts = (
+        db.query(Part)
+        .filter(Part.product_id == product_id)
+        .order_by(Part.sort_order)
+        .all()
+    )
+    downloads = (
+        db.query(Download)
+        .filter(Download.product_id == product_id)
+        .order_by(Download.sort_order)
+        .all()
+    )
+
+    return SpecificationsOut(
+        product=ProductDetail.model_validate(product),
+        spec_sections=[SpecSectionOut.model_validate(s) for s in sections],
+        parts=[PartOut.model_validate(p) for p in parts],
+        downloads=[DownloadOut.model_validate(d) for d in downloads],
+    )
 
 
 # ---------------------------------------------------------------------------

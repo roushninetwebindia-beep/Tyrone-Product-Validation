@@ -6,7 +6,7 @@ Run once:  python seed.py
 Re-running is safe — it clears existing rows first.
 """
 
-from database import SessionLocal, engine, ensure_product_image_url_column
+from database import SessionLocal, engine, ensure_download_visibility_column, ensure_product_image_url_column
 from models import (
     Base, Product, ProductSpec, SpecSection, SpecRow, Part, Download
 )
@@ -14,6 +14,7 @@ from models import (
 # Create all tables
 Base.metadata.create_all(bind=engine)
 ensure_product_image_url_column()
+ensure_download_visibility_column()
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +470,7 @@ def run():
                     title=dl["title"],
                     description=dl["description"],
                     version=dl.get("version"),
+                    is_visible=dl.get("is_visible", True),
                     release_date=dl.get("release_date"),
                     size=dl.get("size"),
                     icon_type=dl.get("icon_type"),
