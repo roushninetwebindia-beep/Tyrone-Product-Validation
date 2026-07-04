@@ -13,13 +13,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from auth import ensure_admin_user
 from database import engine, ensure_product_image_url_column
 from models import Base
-from routers import products, specifications, admin
+from routers import products, specifications, admin, auth
+from sqlalchemy.orm import Session
 
 # Auto-create tables on startup (idempotent)
 Base.metadata.create_all(bind=engine)
 ensure_product_image_url_column()
+with Session(engine) as db:
+    ensure_admin_user(db)
 
 app = FastAPI(
     title="Tyrone Server Products API",
@@ -49,6 +53,7 @@ app.add_middleware(
 
 app.include_router(products.router)
 app.include_router(specifications.router)
+app.include_router(auth.router)
 app.include_router(admin.router)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 

@@ -4,19 +4,33 @@
  */
 
 const BASE = `http://${window.location.hostname}:8000`;
+const ADMIN_TOKEN_KEY = 'tyrone_admin_token';
 
 // Helper function to get the API base URL
 export const getApiUrl = () => BASE;
+export const getAdminToken = () => window.localStorage.getItem(ADMIN_TOKEN_KEY);
+export const setAdminToken = (token: string) => window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
+export const clearAdminToken = () => window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+
+function buildHeaders(hasBody = false): HeadersInit {
+  const token = getAdminToken();
+  return {
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: buildHeaders(!!body),
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || 'Request failed');
+    const error = new Error(err.detail || 'Request failed') as Error & { status?: number };
+    error.status = res.status;
+    throw error;
   }
   return res.json();
 }
@@ -27,12 +41,15 @@ async function reqUpload<T>(path: string, file: File): Promise<T> {
 
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
+    headers: buildHeaders(false),
     body: formData,
   });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || 'Request failed');
+    const error = new Error(err.detail || 'Request failed') as Error & { status?: number };
+    error.status = res.status;
+    throw error;
   }
 
   return res.json();
@@ -40,6 +57,10 @@ async function reqUpload<T>(path: string, file: File): Promise<T> {
 
 // ── Products ────────────────────────────────────────────────────
 export const api = {
+  auth: {
+    login: (body: { username: string; password: string }) => req<{ token: string; username: string }>('POST', '/auth/admin/login', body),
+    me: () => req<{ username: string }>('GET', '/auth/admin/me'),
+  },
   products: {
     list:   ()                    => req<any[]>('GET',    '/products/'),
     get:    (id: number)          => req<any>  ('GET',    `/products/${id}`),
@@ -77,11 +98,14 @@ export const api = {
       formData.append('file', file);
       return fetch(`${BASE}/admin/downloads/${id}/upload`, {
         method: 'POST',
+        headers: buildHeaders(false),
         body: formData,
       }).then(res => {
         if (!res.ok) {
           return res.json().then(err => {
-            throw new Error(err.detail || 'Upload failed');
+            const error = new Error(err.detail || 'Upload failed') as Error & { status?: number };
+            error.status = res.status;
+            throw error;
           });
         }
         return res.json();

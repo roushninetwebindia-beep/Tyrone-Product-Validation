@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, getApiUrl } from './api';
+import { api, clearAdminToken, getAdminToken, getApiUrl, setAdminToken } from './api';
 //@ts-ignore
 import './Admin.css';
 
@@ -23,6 +23,12 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const createTempId = () => `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const Admin: React.FC = () => {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [loginUsername, setLoginUsername] = useState('admin');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [activeProductId, setActiveProductId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('info');
@@ -56,6 +62,16 @@ const Admin: React.FC = () => {
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleLogout = () => {
+    clearAdminToken();
+    setIsAuthenticated(false);
+    setAuthChecking(false);
+    setActiveProductId(null);
+    setProducts([]);
+    setLoginPassword('');
+    setLoginError('');
   };
 
   const buildSnapshot = (
@@ -92,6 +108,11 @@ const Admin: React.FC = () => {
         return null;
       });
     } catch (e: any) {
+      if (e.status === 401) {
+        handleLogout();
+        setLoginError('Your admin session expired. Please log in again.');
+        return;
+      }
       showToast(e.message, 'error');
     } finally {
       setLoading(false);
@@ -120,13 +141,42 @@ const Admin: React.FC = () => {
       setSelectedImageFiles({});
       setDownloadSelectedFiles({});
     } catch (e: any) {
+      if (e.status === 401) {
+        handleLogout();
+        setLoginError('Your admin session expired. Please log in again.');
+        return;
+      }
       showToast(e.message, 'error');
     }
   };
 
   useEffect(() => {
-    loadProducts();
+    const token = getAdminToken();
+    if (!token) {
+      setAuthChecking(false);
+      setLoading(false);
+      return;
+    }
+
+    api.auth
+      .me()
+      .then(() => {
+        setIsAuthenticated(true);
+      })
+      .catch(() => {
+        clearAdminToken();
+        setIsAuthenticated(false);
+      })
+      .finally(() => {
+        setAuthChecking(false);
+      });
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    setLoading(true);
+    loadProducts();
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (activeProductId) {
@@ -585,6 +635,80 @@ const Admin: React.FC = () => {
     }
   };
 
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+
+    try {
+      const result = await api.auth.login({
+        username: loginUsername.trim(),
+        password: loginPassword,
+      });
+      setAdminToken(result.token);
+      setIsAuthenticated(true);
+      setLoginPassword('');
+    } catch (e: any) {
+      setLoginError(e.message || 'Login failed');
+    } finally {
+      setLoggingIn(false);
+      setAuthChecking(false);
+    }
+  };
+
+  if (authChecking) {
+    return (
+      <div className="admin-shell">
+        <div className="admin-loading">
+          <div className="spin" />
+          Checking Admin Access...
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="admin-shell admin-auth-shell">
+        <div className="admin-auth-card">
+          <div className="admin-auth-brand">
+            <div className="admin-logo-mark">TV</div>
+            <div>
+              <h1>Tyrone Admin Login</h1>
+              <p>Sign in to open the admin panel.</p>
+            </div>
+          </div>
+
+          <form className="admin-auth-form" onSubmit={handleLogin}>
+            <label className="admin-auth-label">
+              Username
+              <input
+                className="admin-auth-input"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                autoComplete="username"
+              />
+            </label>
+            <label className="admin-auth-label">
+              Password
+              <input
+                className="admin-auth-input"
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </label>
+            {loginError ? <div className="admin-auth-error">{loginError}</div> : null}
+            <button className="admin-auth-submit" type="submit" disabled={loggingIn}>
+              {loggingIn ? 'Signing In...' : 'Login'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="admin-shell">
@@ -610,6 +734,9 @@ const Admin: React.FC = () => {
             <div className="admin-status-dot" />
             <span className="admin-status-text">Backend Connected</span>
           </div>
+          <button type="button" className="admin-view-btn" onClick={handleLogout}>
+            Logout
+          </button>
           <a href="/" target="_blank" rel="noreferrer" className="admin-view-btn">
             View Site →
           </a>
