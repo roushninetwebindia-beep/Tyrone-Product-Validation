@@ -6,6 +6,7 @@ dist/
 .env.local
 .env.*.local
 uploads/
+backend/uploads/
 __pycache__/
 *.py[cod]
 *.tsbuildinfo
