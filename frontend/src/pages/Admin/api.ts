@@ -1,13 +1,14 @@
 /**
  * api.ts — Centralised fetch helpers for the Tyrone backend.
- * Base URL dynamically uses the current hostname and points to port 8000.
+ * Base URL is driven by frontend env settings.
  */
 
-const BASE = `http://${window.location.hostname}:8000`;
+import { getApiUrl } from '../../config';
+
+const BASE = getApiUrl();
 const ADMIN_TOKEN_KEY = 'tyrone_admin_token';
 
-// Helper function to get the API base URL
-export const getApiUrl = () => BASE;
+export { getApiUrl };
 export const getAdminToken = () => window.localStorage.getItem(ADMIN_TOKEN_KEY);
 export const setAdminToken = (token: string) => window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
 export const clearAdminToken = () => window.localStorage.removeItem(ADMIN_TOKEN_KEY);

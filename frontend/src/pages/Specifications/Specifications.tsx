@@ -2,10 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Navigation from '../../components/Navigation/Navigation';
 import Footer from '../../components/Footer/Footer';
+import { getApiUrl } from '../../config';
 //@ts-ignore
 import './Specifications.css';
-
-const getApiUrl = () => `http://${window.location.hostname}:8000`;
 
 const Specifications: React.FC = () => {
   const navigate = useNavigate();

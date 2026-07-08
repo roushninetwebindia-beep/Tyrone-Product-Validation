@@ -5,9 +5,9 @@ Connects to MySQL database for production use.
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
-# MySQL Connection String
-# Format: mysql+pymysql://username:password@localhost/database_name
-DATABASE_URL = "mysql+pymysql://root:@localhost/tyrone_product_validation"
+from db_config import build_sqlalchemy_database_url
+
+DATABASE_URL = build_sqlalchemy_database_url()
 
 engine = create_engine(
     DATABASE_URL,

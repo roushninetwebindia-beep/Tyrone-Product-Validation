@@ -2,17 +2,18 @@
 main.py — FastAPI application entry point.
 
 Run dev server:
-    uvicorn main:app --reload --port 8000
+    uvicorn main:app --reload --port 9801
 
 Interactive docs:
-    http://localhost:8000/docs
-    http://localhost:8000/redoc
+    http://localhost:9801/docs
+    http://localhost:9801/redoc
 """
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app_config import get_frontend_origin_regex, get_frontend_origins
 from auth import ensure_admin_user
 from database import engine, ensure_download_visibility_column, ensure_product_image_url_column
 from models import Base
@@ -35,18 +36,10 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Allow requests from localhost and any IP on the local network
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:5173",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:5173",
-    ],
-    allow_origin_regex=r"http://[\d.]+:(3000|3001|5173)",
+    allow_origins=get_frontend_origins(),
+    allow_origin_regex=get_frontend_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -6,16 +6,15 @@ Creates the MySQL database if it doesn't exist
 import pymysql
 from pymysql.err import DatabaseError
 
+from db_config import build_pymysql_connect_kwargs
+
 def create_database():
     """Create the tyrone_product_validation database if it doesn't exist"""
     
     try:
         # Connect to MySQL server (without specifying a database)
         connection = pymysql.connect(
-            host='localhost',
-            user='root',
-            password='',  # No password
-            charset='utf8mb4',
+            **build_pymysql_connect_kwargs(),
             cursorclass=pymysql.cursors.DictCursor
         )
         
@@ -51,7 +50,7 @@ if __name__ == "__main__":
     
     if create_database():
         print("\n✅ Database setup complete!")
-        print("You can now run: uvicorn main:app --reload --port 8000")
+        print("You can now run: uvicorn main:app --reload --port 9801")
     else:
         print("\n❌ Database setup failed")
         exit(1)

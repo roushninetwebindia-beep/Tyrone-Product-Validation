@@ -1,12 +1,10 @@
 import pymysql
 
+from db_config import build_pymysql_connect_kwargs
+
 # Connect to MySQL
 try:
-    connection = pymysql.connect(
-        host='localhost',
-        user='root',
-        password='',
-    )
+    connection = pymysql.connect(**build_pymysql_connect_kwargs())
     
     cursor = connection.cursor()
     

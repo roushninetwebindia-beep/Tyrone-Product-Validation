@@ -5,6 +5,7 @@ import ProductCard from './ProductCard';
 import Sidebar from './Sidebar';
 import Navigation from '../../components/Navigation/Navigation';
 import Footer from '../../components/Footer/Footer';
+import { getApiUrl } from '../../config';
 
 interface Product {
   id: number;
@@ -49,7 +50,7 @@ const Products: React.FC = () => {
   // Fetch products from backend (server-side filtering)
   const fetchProducts = async (categoryParam?: string) => {
     try {
-      let url = `${window.location.hostname === 'localhost' ? 'http://localhost' : `http://${window.location.hostname}`}:8000/products/`;
+      let url = `${getApiUrl()}/products/`;
       if (categoryParam && categoryParam !== 'All') {
         url += `?category=${encodeURIComponent(categoryParam)}`;
       }

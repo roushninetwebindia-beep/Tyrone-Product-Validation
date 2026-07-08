@@ -28,6 +28,13 @@ npm install
 npm run dev
 ```
 
+Frontend env defaults live in `frontend/.env`:
+
+```env
+VITE_PORT=6801
+VITE_API_PORT=9801
+```
+
 Build for production:
 
 ```bash
@@ -51,7 +58,7 @@ Run from `backend/`:
 ```bash
 pip install -r requirements.txt
 python setup_db.py
-uvicorn main:app --reload --port 8000
+uvicorn main:app --reload --port 9801
 ```
 
 The backend is configured to use the MySQL database:
@@ -69,4 +76,5 @@ Seeded admin credentials:
 
 - Uploaded files are stored under `backend/uploads/`
 - Generated caches like `__pycache__/` and `*.tsbuildinfo` are ignored by Git
-- The frontend expects the backend to be available on port `8000`
+- The frontend dev server defaults to port `6801`
+- The backend API defaults to port `9801`

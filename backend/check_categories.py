@@ -3,7 +3,7 @@ from urllib.request import urlopen
 
 cats = ['All','Server Boards','Workstation','GPU Systems','Storage Server']
 
-data = json.load(urlopen('http://localhost:8000/products/'))
+data = json.load(urlopen('http://localhost:9801/products/'))
 
 for c in cats:
     if c == 'All':
