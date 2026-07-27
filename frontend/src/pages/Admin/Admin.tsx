@@ -21,6 +21,14 @@ const getBadgeClass = (badge?: string | null) => {
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const createTempId = () => `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const autoResizeTextarea = (element: HTMLTextAreaElement) => {
+  element.style.height = 'auto';
+  element.style.height = `${element.scrollHeight}px`;
+};
+
+const resetTextareaHeight = (element: HTMLTextAreaElement) => {
+  element.style.height = '';
+};
 
 const Admin: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -310,6 +318,24 @@ const Admin: React.FC = () => {
           : section
       )
     );
+  };
+
+  const handleFocusAutoGrowField = (event: React.FocusEvent<HTMLTextAreaElement>) => {
+    autoResizeTextarea(event.currentTarget);
+  };
+
+  const handleBlurAutoGrowField = (event: React.FocusEvent<HTMLTextAreaElement>) => {
+    resetTextareaHeight(event.currentTarget);
+  };
+
+  const handleChangeAutoGrowField = (
+    event: React.ChangeEvent<HTMLTextAreaElement>,
+    sectionId: string,
+    rowId: string,
+    field: string
+  ) => {
+    handleUpdateSectionRowDraft(sectionId, rowId, field, event.target.value);
+    autoResizeTextarea(event.currentTarget);
   };
 
   const handleAddSectionRowDraft = (sectionId: string) => {
@@ -1148,31 +1174,23 @@ const Admin: React.FC = () => {
                             {section.rows.map((row: any) => (
                               <tr key={row.id}>
                                 <td>
-                                  <input
-                                    className="form-input"
+                                  <textarea
+                                    className="form-input spec-row-textarea"
+                                    rows={1}
                                     value={row.label || ''}
-                                    onChange={(e) =>
-                                      handleUpdateSectionRowDraft(
-                                        String(section.id),
-                                        String(row.id),
-                                        'label',
-                                        e.target.value
-                                      )
-                                    }
+                                    onFocus={handleFocusAutoGrowField}
+                                    onBlur={handleBlurAutoGrowField}
+                                    onChange={(e) => handleChangeAutoGrowField(e, String(section.id), String(row.id), 'label')}
                                   />
                                 </td>
                                 <td>
-                                  <input
-                                    className="form-input"
+                                  <textarea
+                                    className="form-input spec-row-textarea"
+                                    rows={1}
                                     value={row.value || ''}
-                                    onChange={(e) =>
-                                      handleUpdateSectionRowDraft(
-                                        String(section.id),
-                                        String(row.id),
-                                        'value',
-                                        e.target.value
-                                      )
-                                    }
+                                    onFocus={handleFocusAutoGrowField}
+                                    onBlur={handleBlurAutoGrowField}
+                                    onChange={(e) => handleChangeAutoGrowField(e, String(section.id), String(row.id), 'value')}
                                   />
                                 </td>
                                 <td>

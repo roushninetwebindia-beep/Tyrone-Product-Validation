@@ -1094,6 +1094,15 @@
   font-size: 12px;
 }
 
+.inline-table .spec-row-textarea {
+  min-height: 32px;
+  line-height: 1.4;
+  overflow: hidden;
+  resize: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .inline-table .td-action { width: 40px; text-align: center; }
 
 .download-row-live td:first-child {

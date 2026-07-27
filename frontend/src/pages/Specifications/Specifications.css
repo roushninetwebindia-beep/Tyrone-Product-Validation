@@ -1021,6 +1021,7 @@ table.specs td:first-child {
 
 table.specs td:last-child {
   color: var(--color-text);
+  white-space: pre-line;
 }
 
 /* ─── PARTS TABLE ──────────────────────── */
