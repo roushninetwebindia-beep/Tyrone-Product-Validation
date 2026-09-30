@@ -128,11 +128,6 @@
   }
 }
 
-  .feature-card {
-    padding: 32px;
-  }
-}
-
 @media (max-width: 480px) {
   .products-section {
     padding: 40px 20px;

@@ -230,6 +230,13 @@ const Admin: React.FC = () => {
   }, [downloadsDraft, partsDraft, productDraft, savedEditorSnapshot, specSectionsDraft, specsDraft]);
 
   const currentProduct = productDraft || fullProduct?.product;
+  const hasOverviewContent = specSectionsDraft.some(
+    (section: any) =>
+      String(section.tab_name || '').trim().toLowerCase() === 'overview' &&
+      (section.rows || []).some(
+        (row: any) => String(row.label || '').trim() || String(row.value || '').trim()
+      )
+  );
 
   const handleAddProduct = async () => {
     const title = prompt('Enter product title:');
@@ -1131,6 +1138,25 @@ const Admin: React.FC = () => {
               {activeTab === 'specs' && (
                 <div className="form-section">
                   <div className="form-section-title">Specification Sections</div>
+                  <div className="form-toggle-row overview-visibility-toggle">
+                    <div className="form-toggle-copy">
+                      <span className="form-toggle-label">Show Overview</span>
+                      <span className="form-toggle-help">
+                        {hasOverviewContent
+                          ? 'Controls whether the Overview tab is visible on the product page.'
+                          : 'Add at least one Overview row before this tab can appear publicly.'}
+                      </span>
+                    </div>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        checked={currentProduct.show_overview !== false}
+                        onChange={(e) => handleUpdateProductDraft('show_overview', e.target.checked)}
+                        aria-label="Show Overview on the product page"
+                      />
+                      <span className="toggle-slider" />
+                    </label>
+                  </div>
                   <p style={{ fontSize: '13px', color: 'var(--text-mid)', marginBottom: '16px' }}>
                     Manage sections and rows for the Specifications page.
                   </p>

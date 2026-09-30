@@ -982,7 +982,22 @@
   border-radius: var(--radius);
 }
 
-.form-toggle-label { font-size: 13px; color: var(--text-mid); }
+  .form-toggle-label { font-size: 13px; color: var(--text-mid); }
+
+  .overview-visibility-toggle {
+    margin-bottom: 16px;
+  }
+
+  .form-toggle-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .form-toggle-help {
+    font-size: 11px;
+    color: var(--text-lo);
+  }
 
 .toggle-switch {
   position: relative;

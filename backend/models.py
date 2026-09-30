@@ -52,6 +52,7 @@ class Product(Base):
     io_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     badge: Mapped[str | None] = mapped_column(String(50), nullable=True)
     featured: Mapped[bool] = mapped_column(Boolean, default=False)
+    show_overview: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     # product-card spec chips
     specs: Mapped[list[ProductSpec]] = relationship(

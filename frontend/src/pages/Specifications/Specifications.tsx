@@ -6,6 +6,17 @@ import { getApiUrl } from '../../config';
 //@ts-ignore
 import './Specifications.css';
 
+const sectionHasContent = (section: any) =>
+  Array.isArray(section?.rows) &&
+  section.rows.some((row: any) => String(row?.label || '').trim() || String(row?.value || '').trim());
+
+const isOverviewAvailable = (payload: any) =>
+  payload?.product?.show_overview !== false &&
+  Array.isArray(payload?.spec_sections) &&
+  payload.spec_sections.some(
+    (section: any) => String(section?.tab_name || '').trim().toLowerCase() === 'overview' && sectionHasContent(section)
+  );
+
 const Specifications: React.FC = () => {
   const navigate = useNavigate();
   const { productId } = useParams();
@@ -19,6 +30,7 @@ const Specifications: React.FC = () => {
       .then(res => res.json())
       .then(d => {
         setData(d);
+        setActiveTab(isOverviewAvailable(d) ? 'overview' : 'specs');
         setLoading(false);
         // Get uploaded image slots and set active to first one if available
         const imageSlots = [
@@ -40,6 +52,13 @@ const Specifications: React.FC = () => {
         setLoading(false);
       });
   }, [productId]);
+
+  // If an admin hides or empties Overview while it is selected, move to a visible tab.
+  useEffect(() => {
+    if (data && activeTab === 'overview' && !isOverviewAvailable(data)) {
+      setActiveTab('specs');
+    }
+  }, [activeTab, data]);
 
   // Auto-refresh every 3 seconds to pick up changes from backend
   useEffect(() => {
@@ -164,8 +183,13 @@ const Specifications: React.FC = () => {
   const activeImageUrl = resolveImageUrl(product[imageSlots.find((slot) => slot.key === activeImageSlot)?.field || 'image_url']);
 
   // Filter sections by tab
-  const overviewSections = spec_sections.filter((s: any) => s.tab_name === 'overview');
-  const specsSections = spec_sections.filter((s: any) => s.tab_name === 'specs');
+  const overviewSections = spec_sections.filter(
+    (s: any) => String(s.tab_name || '').trim().toLowerCase() === 'overview' && sectionHasContent(s)
+  );
+  const specsSections = spec_sections.filter(
+    (s: any) => String(s.tab_name || '').trim().toLowerCase() === 'specs'
+  );
+  const showOverview = product.show_overview !== false && overviewSections.length > 0;
 
   return (
     <>
@@ -330,7 +354,9 @@ const Specifications: React.FC = () => {
       {/* TABS */}
       <div className="tabs-wrap">
         <div className="tabs-inner">
-          <div className={`tab ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => switchTab('overview')}>Overview</div>
+          {showOverview && (
+            <div className={`tab ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => switchTab('overview')}>Overview</div>
+          )}
           <div className={`tab ${activeTab === 'specs' ? 'active' : ''}`} onClick={() => switchTab('specs')}>Specifications</div>
           <div className={`tab ${activeTab === 'resources' ? 'active' : ''}`} onClick={() => switchTab('resources')}>Resources & Downloads</div>
           <div className={`tab ${activeTab === 'parts' ? 'active' : ''}`} onClick={() => switchTab('parts')}>Parts List</div>
@@ -398,7 +424,7 @@ const Specifications: React.FC = () => {
       )}
 
       {/* OVERVIEW TAB */}
-      {activeTab === 'overview' && (
+      {showOverview && activeTab === 'overview' && (
         <div className="tab-content active">
           <div className="section-wrap">
             <div className="specs-wrap">

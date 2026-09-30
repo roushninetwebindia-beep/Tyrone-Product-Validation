@@ -58,13 +58,3 @@
 .nav-link:hover {
   color: var(--color-accent-red);
 }
-
-  .nav-menu {
-    top: 65px;
-    padding: 1.5rem;
-  }
-
-  .nav-menu a {
-    font-size: 0.9rem;
-  }
-}

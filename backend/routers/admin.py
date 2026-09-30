@@ -40,6 +40,7 @@ class ProductCreate(BaseModel):
     io_image_url: str | None = None
     badge: str | None = None
     featured: bool = False
+    show_overview: bool = True
     eyebrow: str | None = None
     subtitle: str | None = None
     sku: str | None = None
@@ -59,6 +60,7 @@ class ProductUpdate(BaseModel):
     io_image_url: str | None = None
     badge: str | None = None
     featured: bool | None = None
+    show_overview: bool | None = None
     eyebrow: str | None = None
     subtitle: str | None = None
     sku: str | None = None

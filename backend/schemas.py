@@ -39,6 +39,7 @@ class ProductListItem(_ORM):
     io_image_url: str | None
     badge: str | None
     featured: bool
+    show_overview: bool
     specs: list[ProductSpecOut]
 
 

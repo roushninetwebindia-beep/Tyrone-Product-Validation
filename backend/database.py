@@ -2,7 +2,7 @@
 database.py — SQLAlchemy engine, session factory, and Base for all models.
 Connects to MySQL database for production use.
 """
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 from db_config import build_sqlalchemy_database_url
@@ -64,3 +64,15 @@ def ensure_download_visibility_column():
 
         if "is_visible" not in column_names:
             conn.exec_driver_sql("ALTER TABLE downloads ADD COLUMN is_visible BOOLEAN NOT NULL DEFAULT TRUE")
+
+
+def ensure_product_overview_visibility_column():
+    """Add the overview visibility flag without hiding existing overview content."""
+    column_names = {column["name"] for column in inspect(engine).get_columns("products")}
+    if "show_overview" in column_names:
+        return
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "ALTER TABLE products ADD COLUMN show_overview BOOLEAN NOT NULL DEFAULT TRUE"
+        )
