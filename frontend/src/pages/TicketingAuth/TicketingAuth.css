@@ -1,0 +1,237 @@
+.ticket-auth-shell {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(420px, 1.15fr);
+  min-height: 100vh;
+  background: #f4f6fa;
+  color: #16213f;
+  font-family: 'Inter', sans-serif;
+}
+
+.ticket-auth-brand-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100vh;
+  padding: 34px clamp(24px, 5vw, 72px);
+  background: #20305c;
+  color: #fff;
+}
+
+.ticket-auth-brand,
+.ticket-portal-header .ticket-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ticket-auth-logo {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 6px;
+  background: #ed3833;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ticket-auth-brand-copy { max-width: 400px; margin: auto 0; padding: 48px 0; }
+.ticket-auth-brand-copy h1 { max-width: 360px; margin: 13px 0; font-size: 38px; line-height: 1.12; font-weight: 600; }
+.ticket-auth-brand-copy p { color: #d6deee; font-size: 14px; line-height: 1.6; }
+.ticket-auth-kicker { color: #ed3833; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+.ticket-auth-brand-panel .ticket-auth-kicker { color: #ff8b85; }
+
+.ticket-auth-content { display: grid; place-items: center; padding: 36px; }
+.ticket-auth-form-wrap { width: min(390px, 100%); }
+.ticket-auth-back { display: inline-block; margin-bottom: 44px; color: #5f6f95; font-size: 12px; text-decoration: none; }
+.ticket-auth-back:hover, .ticket-auth-links a:hover { color: #ed3833; }
+.ticket-auth-form-wrap h2 { margin: 8px 0 24px; font-size: 27px; line-height: 1.2; font-weight: 600; }
+.ticket-auth-form { display: grid; gap: 17px; }
+.ticket-auth-role-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid #d8deec; border-radius: 7px; background: #edf1f7; }
+.ticket-auth-role-switch button { min-height: 34px; border: 0; border-radius: 5px; background: transparent; color: #5f6f95; font: 600 12px 'Inter', sans-serif; cursor: pointer; }
+.ticket-auth-role-switch button.active { background: #fff; color: #20305c; box-shadow: 0 1px 3px rgba(22, 33, 63, 0.12); }
+.ticket-auth-form label { display: grid; gap: 8px; color: #5f6f95; font-size: 12px; font-weight: 600; }
+.ticket-auth-form input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #d8deec; border-radius: 6px; outline: none; background: white; color: #16213f; font: 14px 'Inter', sans-serif; }
+.ticket-auth-form input:focus { border-color: #1face2; box-shadow: 0 0 0 3px rgba(31, 172, 226, 0.12); }
+.ticket-auth-submit { min-height: 44px; margin-top: 4px; border: 0; border-radius: 6px; background: #ed3833; color: #fff; font: 600 13px 'Inter', sans-serif; cursor: pointer; }
+.ticket-auth-submit:hover { background: #ce2925; }
+.ticket-auth-submit:disabled { cursor: wait; opa city: 0.65; }
+.ticket-auth-links { display: flex; flex-wrap: wrap; gap: 14px 22px; margin-top: 20px; }
+.ticket-auth-links a { color: #5f6f95; font-size: 12px; text-decoration: none; }
+.ticket-auth-links .ticket-auth-primary-link { color: #ed3833; font-weight: 600; }
+.ticket-auth-message { margin: 0 0 16px; padding: 11px 12px; border-radius: 6px; font-size: 12px; line-height: 1.5; }
+.ticket-auth-message.error { background: rgba(237, 56, 51, 0.09); color: #991f1c; }
+.ticket-auth-message.success { background: rgba(34, 197, 94, 0.1); color: #166534; }
+
+.ticket-portal-shell { min-height: 100vh; background: #f4f6fa; color: #16213f; font-family: 'Inter', sans-serif; }
+.ticket-portal-header { height: 66px; display: flex; align-items: center; justify-content: space-between; padding: 0 5vw; border-bottom: 1px solid #d8deec; background: #fff; }
+.ticket-portal-header .ticket-auth-brand { color: #16213f; }
+.ticket-portal-profile { position: relative; }
+.ticket-portal-profile-trigger { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 10px 4px 5px; border: 1px solid #d8deec; border-radius: 999px; background: #fff; color: #16213f; font: 600 12px 'Inter', sans-serif; cursor: pointer; list-style: none; }
+.ticket-portal-profile-trigger::-webkit-details-marker { display: none; }
+.ticket-portal-profile[open] .ticket-portal-profile-trigger,
+.ticket-portal-profile-trigger:hover { border-color: #ed3833; }
+.ticket-portal-profile-avatar { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: rgba(237, 56, 51, .1); color: #991f1c; font-size: 11px; }
+.ticket-portal-profile-chevron { color: #5f6f95; font-size: 14px; }
+.ticket-portal-profile-panel { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; display: grid; width: min(280px, calc(100vw - 32px)); gap: 8px; padding: 16px; border: 1px solid #d8deec; border-radius: 10px; background: #fff; box-shadow: 0 12px 32px rgba(22, 33, 63, .16); }
+.ticket-portal-profile-eyebrow { color: #8a97b5; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
+.ticket-portal-profile-panel > strong { color: #16213f; font-size: 14px; }
+.ticket-portal-profile-panel dl { display: grid; gap: 8px; margin: 4px 0; }
+.ticket-portal-profile-panel dl div { display: grid; gap: 3px; }
+.ticket-portal-profile-panel dt { color: #8a97b5; font-size: 10px; }
+.ticket-portal-profile-panel dd { overflow-wrap: anywhere; color: #5f6f95; font-size: 11px; }
+.ticket-portal-profile-panel > button { min-height: 34px; margin-top: 4px; border: 1px solid rgba(237, 56, 51, .3); border-radius: 6px; background: rgba(237, 56, 51, .06); color: #991f1c; font: 600 11px 'Inter', sans-serif; cursor: pointer; }
+.ticket-portal-profile-panel > button:hover { background: rgba(237, 56, 51, .12); }
+.ticket-portal-content { max-width: 1000px; margin: 0 auto; padding: 56px 28px; }
+.ticket-portal-content h1 { margin: 10px 0 6px; font-size: 28px; font-weight: 600; }
+.ticket-portal-validation-link { display: inline-block; margin-top: 18px; padding: 10px 13px; border-radius: 5px; background: #20305c; color: #fff; font-size: 12px; font-weight: 600; text-decoration: none; }
+.ticket-portal-validation-link:hover { background: #ed3833; }
+.ticket-portal-validation-link:disabled { cursor: not-allowed; opacity: 0.55; }
+.ticket-portal-email { color: #5f6f95; font-size: 13px; }
+.ticket-portal-model-picker { max-width: 620px; margin-top: 36px; padding: 28px; border: 1px solid #d8deec; border-radius: 8px; background: #fff; }
+.ticket-portal-model-picker h2 { margin: 8px 0; font-size: 20px; font-weight: 600; }
+.ticket-portal-model-picker > p:not(.ticket-auth-kicker) { color: #5f6f95; font-size: 13px; line-height: 1.5; }
+.ticket-portal-model-picker form { display: grid; gap: 9px; margin-top: 20px; }
+.ticket-portal-model-picker label { color: #5f6f95; font-size: 12px; font-weight: 600; }
+.ticket-portal-model-search { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid #d8deec; border-radius: 6px; background: #fff; color: #16213f; font: 13px 'Inter', sans-serif; }
+.ticket-portal-model-search:focus { border-color: #1face2; outline: 0; box-shadow: 0 0 0 3px rgba(31, 172, 226, 0.12); }
+.ticket-portal-workspace-list { display: grid; max-height: 320px; overflow-y: auto; gap: 8px; padding: 2px; }
+.ticket-portal-workspace-list > p { color: #5f6f95; font-size: 12px; }
+.ticket-portal-workspace-option { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid #d8deec; border-radius: 6px; cursor: pointer; }
+.ticket-portal-workspace-option.selected { border-color: #1face2; background: #f3fbfe; }
+.ticket-portal-workspace-option input { margin: 3px 0 0; accent-color: #1face2; }
+.ticket-portal-workspace-option span { display: grid; gap: 5px; }
+.ticket-portal-workspace-option strong { color: #16213f; font-size: 12px; font-weight: 600; }
+.ticket-portal-workspace-option small { color: #5f6f95; font-size: 11px; font-weight: 400; }
+.ticket-portal-workspace-option .ticket-portal-ticket-description { margin-top: 3px; color: #20305c; white-space: pre-wrap; }
+.ticket-portal-model-picker .ticket-portal-validation-link { width: fit-content; border: 0; cursor: pointer; }
+.ticket-portal-model-empty { margin-top: 14px; }
+.ticket-portal-empty { margin-top: 32px; padding: 24px 0; border-top: 1px solid #d8deec; }
+.ticket-portal-empty h2 { margin-bottom: 7px; font-size: 17px; font-weight: 600; }
+.ticket-portal-empty p { color: #5f6f95; font-size: 13px; }
+.ticket-portal-content:has(.daily-tasks-dashboard) { max-width: 1320px; padding-top: 36px; }
+.daily-tasks-dashboard { margin-top: 24px; }
+.daily-tasks-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 96px; padding: 20px 24px; border-radius: 12px; background: #ed3833; color: #fff; }
+.daily-tasks-hero h2 { margin: 0 0 5px; font-size: 22px; }
+.daily-tasks-hero p { color: rgba(255,255,255,.9); font-size: 12px; }
+.daily-tasks-hero > strong { font-size: 20px; white-space: nowrap; }
+.daily-tasks-hero > strong span { font-size: 11px; font-weight: 400; }
+.daily-tasks-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.daily-tasks-summary article { display: grid; gap: 4px; min-height: 70px; padding: 13px 16px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
+.daily-tasks-summary strong { color: #16213f; font-size: 20px; }
+.daily-tasks-summary span { color: #5f6f95; font-size: 11px; }
+.daily-tasks-controls { display: grid; grid-template-columns: minmax(0, 1fr) 145px auto; gap: 9px; margin-bottom: 14px; padding: 12px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
+.daily-tasks-controls input,
+.daily-tasks-controls select { min-width: 0; min-height: 38px; padding: 0 11px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #16213f; font: 11px 'Inter', sans-serif; }
+.daily-tasks-controls button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 6px; background: #ed3833; color: #fff; font: 600 11px 'Inter', sans-serif; cursor: pointer; white-space: nowrap; }
+.daily-tasks-controls button:hover { background: #ce2925; }
+.daily-task-list { display: grid; gap: 10px; }
+.daily-task-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) 90px auto; align-items: start; gap: 12px; padding: 16px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; box-shadow: 0 2px 4px rgba(22,33,63,.06); }
+.daily-task-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 8px; background: rgba(237, 56, 51, .1); color: #ed3833; font-size: 20px; }
+.daily-task-body { min-width: 0; }
+.daily-task-body h3 { overflow-wrap: anywhere; color: #16213f; font-size: 14px; }
+.daily-task-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.daily-task-status,
+.daily-task-sr { padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 600; }
+.daily-task-status.in_progress { background: #fff3c4; color: #946000; }
+.daily-task-status.closed { background: #dcfce7; color: #147a3d; }
+.daily-task-sr { background: #edf1f7; color: #20305c; }
+.daily-task-body > p { margin-top: 5px; color: #5f6f95; font-size: 10px; overflow-wrap: anywhere; }
+.daily-task-body > p.daily-task-remarks { color: #344767; }
+.daily-task-card > aside { display: grid; gap: 5px; color: #5f6f95; font-size: 10px; }
+.daily-task-card > aside strong { color: #16213f; font-weight: 500; }
+.daily-task-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.daily-task-actions button { min-height: 30px; padding: 0 9px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #20305c; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.daily-task-actions button:hover { border-color: #20305c; }
+.daily-task-empty { padding: 26px; border: 1px solid #e0e4ea; border-radius: 9px; background: #fff; color: #5f6f95; font-size: 12px; text-align: center; }
+.daily-task-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgba(0,0,0,.78); }
+.daily-task-modal { width: min(420px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 16px; border-radius: 8px; background: #fff; box-shadow: 0 15px 50px rgba(0,0,0,.2); }
+.daily-task-modal > header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.daily-task-modal > header h2 { color: #16213f; font-size: 15px; }
+.daily-task-modal > header p { margin-top: 4px; color: #5f6f95; font-size: 10px; }
+.daily-task-modal > header button { width: 27px; height: 27px; border: 0; background: transparent; color: #5f6f95; font-size: 20px; cursor: pointer; }
+.daily-task-modal form { display: grid; gap: 12px; }
+.daily-task-modal form > label { display: grid; gap: 5px; color: #27364d; font-size: 10px; font-weight: 600; }
+.daily-task-modal form > label > span { display: inline; color: #dc2626; }
+.daily-task-modal input,
+.daily-task-modal select,
+.daily-task-modal textarea { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #16213f; font: 11px 'Inter', sans-serif; }
+.daily-task-modal textarea { resize: vertical; }
+.daily-task-modal form > footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid #e8ebf0; }
+.daily-task-modal form > footer button { min-height: 34px; padding: 0 12px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #5f6f95; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.daily-task-modal form > footer button[type='submit'] { border-color: #ed3833; background: #ed3833; color: #fff; }
+.daily-task-modal form > footer button[type='submit']:hover { border-color: #ce2925; background: #ce2925; }
+.daily-task-modal form > footer button:disabled { cursor: wait; opacity: .6; }
+.ticket-portal-loading { display: grid; min-height: 100vh; place-items: center; background: #f4f6fa; color: #5f6f95; font: 13px 'Inter', sans-serif; }
+
+.daily-task-checklist-progress { color: #52617c; font-size: 10px; }
+.daily-task-checklist-backdrop { z-index: 1010; }
+.daily-task-checklist-modal { width: min(1180px, 100%); }
+.daily-task-checklist-summary { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; color: #5f6f95; font-size: 11px; }
+.daily-task-sheet-tabs { display: flex; gap: 5px; overflow-x: auto; padding: 0 0 10px; border-bottom: 1px solid #d8deec; }
+.daily-task-sheet-tabs button { flex: 0 0 auto; padding: 8px 12px; border: 1px solid #d8deec; border-radius: 5px 5px 0 0; background: #f4f6fa; color: #5f6f95; font: 600 11px 'Inter', sans-serif; cursor: pointer; }
+.daily-task-sheet-tabs button.active { border-color: #ed3833; background: #ed3833; color: #fff; }
+.daily-task-checklist-table-wrap { max-height: min(60vh, 560px); overflow: auto; border: 1px solid #e0e4ea; border-top: 0; }
+.daily-task-checklist-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.daily-task-checklist-table th,
+.daily-task-checklist-table td { min-width: 90px; padding: 9px; border-bottom: 1px solid #e8ebf0; text-align: left; vertical-align: top; }
+.daily-task-checklist-table th { position: sticky; top: 0; background: #f4f6fa; color: #5f6f95; font-size: 10px; }
+.daily-task-checklist-table th:first-child,
+.daily-task-checklist-table td:first-child { min-width: 220px; }
+.daily-task-checklist-table td:first-child strong,
+.daily-task-checklist-table td:first-child span { display: block; }
+.daily-task-checklist-table td:first-child span,
+.daily-task-checklist-table td:first-child p { margin-top: 4px; color: #5f6f95; font-size: 10px; line-height: 1.45; }
+.daily-task-checklist-table select,
+.daily-task-checklist-table textarea { min-width: 100px; padding: 7px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #16213f; font: 10px 'Inter', sans-serif; }
+.daily-task-checklist-table textarea { min-width: 160px; resize: vertical; }
+.daily-task-checklist-table input[type='checkbox'] { width: 16px; min-height: 16px; accent-color: #ed3833; }
+.daily-task-checklist-table button { min-height: 30px; padding: 0 9px; border: 0; border-radius: 5px; background: #ed3833; color: #fff; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.daily-task-checklist-table button:hover { background: #ce2925; }
+.daily-task-checklist-table button:disabled { cursor: wait; opacity: .6; }
+.daily-task-checklist-modal > footer { display: flex; justify-content: flex-end; margin-top: 12px; }
+.daily-task-checklist-modal > footer button { min-height: 34px; padding: 0 12px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #5f6f95; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+@media (max-width: 720px) {
+  .ticket-auth-shell { grid-template-columns: 1fr; }
+  .ticket-auth-brand-panel { min-height: auto; padding: 18px 22px; }
+  .ticket-auth-brand-copy { margin: 0; padding: 30px 0 12px; }
+  .ticket-auth-brand-copy h1 { font-size: 25px; }
+  .ticket-auth-brand-copy p { font-size: 12px; }
+  .ticket-auth-content { place-items: start center; padding: 24px 22px 42px; }
+  .ticket-auth-back { margin-bottom: 28px; }
+  .ticket-portal-content { padding: 36px 20px; }
+  .ticket-portal-content h1 { font-size: 23px; }
+  .ticket-portal-model-picker { padding: 20px; }
+  .daily-tasks-hero { align-items: flex-start; flex-direction: column; }
+  .daily-tasks-summary { grid-template-columns: 1fr; }
+  .daily-tasks-controls { grid-template-columns: 1fr 1fr; }
+  .daily-tasks-controls input { grid-column: 1 / -1; }
+  .daily-tasks-controls button { width: 100%; }
+  .daily-task-card { grid-template-columns: 34px minmax(0, 1fr); }
+  .daily-task-card > aside { grid-column: 2; }
+  .daily-task-actions { grid-column: 2; justify-content: flex-start; }
+}
+
+
+
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate nahah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah on han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah on han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 
+om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah om han hanumate namah 

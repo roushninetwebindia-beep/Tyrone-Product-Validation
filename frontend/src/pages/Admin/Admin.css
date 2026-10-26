@@ -82,6 +82,42 @@
   gap: 16px;
 }
 
+.admin-auth-role-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 18px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-base);
+}
+
+.admin-auth-role-switch button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-mid);
+  font: 600 12px 'Inter', sans-serif;
+  cursor: pointer;
+}
+
+.admin-auth-role-switch button.active {
+  background: var(--bg-surface);
+  color: var(--navy);
+  box-shadow: 0 1px 3px rgba(22, 33, 63, 0.12);
+}
+
+.admin-auth-forgot {
+  justify-self: end;
+  color: var(--text-mid);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.admin-auth-forgot:hover { color: var(--red); }
+
 .admin-auth-label {
   display: grid;
   gap: 8px;
@@ -180,6 +216,58 @@
   margin-left: 4px;
 }
 
+.catalog-category-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.catalog-category-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-mid);
+  font: 500 12px 'Inter', sans-serif;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.catalog-category-btn:hover {
+  color: var(--text-hi);
+  border-color: var(--border-hi);
+}
+
+.catalog-category-btn.active {
+  color: var(--red-dim);
+  border-color: rgba(237, 56, 51, 0.35);
+  background: rgba(237, 56, 51, 0.1);
+}
+
+.catalog-category-count {
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bg-base);
+  color: var(--text-lo);
+  font-size: 11px;
+  text-align: center;
+}
+
+.catalog-category-btn.active .catalog-category-count {
+  background: var(--red);
+  color: #fff;
+}
+
 .admin-header-right {
   display: flex;
   align-items: center;
@@ -204,6 +292,72 @@
   font-size: 12px;
   color: var(--text-mid);
 }
+
+.admin-profile-menu {
+  position: relative;
+}
+
+.admin-profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-hi);
+  font: 600 12px 'Inter', sans-serif;
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-profile-trigger::-webkit-details-marker { display: none; }
+.admin-profile-menu[open] .admin-profile-trigger,
+.admin-profile-trigger:hover { border-color: var(--red); }
+
+.admin-profile-avatar {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(237, 56, 51, .1);
+  color: var(--red-dim);
+  font-size: 11px;
+}
+
+.admin-profile-chevron { color: var(--text-mid); font-size: 14px; }
+
+.admin-profile-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  min-width: 220px;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 32px rgba(22, 33, 63, .16);
+}
+
+.admin-profile-eyebrow { color: var(--text-lo); font-size: 9px; font-weight: 700; letter-spacing: 1px; }
+.admin-profile-panel > strong { color: var(--text-hi); font-size: 14px; }
+.admin-profile-panel > span { color: var(--text-mid); font-size: 11px; }
+.admin-profile-panel > button {
+  min-height: 34px;
+  margin-top: 8px;
+  border: 1px solid rgba(237, 56, 51, .3);
+  border-radius: 6px;
+  background: rgba(237, 56, 51, .06);
+  color: var(--red-dim);
+  font: 600 11px 'Inter', sans-serif;
+  cursor: pointer;
+}
+.admin-profile-panel > button:hover { background: rgba(237, 56, 51, .12); }
 
 .admin-view-btn {
   display: flex;
@@ -440,6 +594,46 @@
   padding: 10px;
 }
 
+.sidebar-module-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+
+.sidebar-module-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-mid);
+  font: 500 13px 'Inter', sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.sidebar-module-btn:hover {
+  color: var(--text-hi);
+  border-color: var(--border);
+  background: var(--bg-base);
+}
+
+.sidebar-module-btn.active {
+  color: var(--red-dim);
+  border-color: rgba(237, 56, 51, 0.28);
+  background: rgba(237, 56, 51, 0.1);
+}
+
+.sidebar-module-btn .sidebar-category-count {
+  color: inherit;
+}
+
 .sidebar-category-btn {
   width: 100%;
   display: flex;
@@ -571,10 +765,28 @@
 /* ── Main Editor Area ──────────────────────────────────────── */
 .admin-main {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--bg-base);
+}
+
+.module-empty-state {
+  padding: 32px;
+}
+
+.module-empty-state h2 {
+  margin-bottom: 8px;
+  color: var(--text-hi);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.module-empty-state p {
+  color: var(--text-mid);
+  font-size: 13px;
 }
 
 .catalog-panel {
@@ -1475,6 +1687,18 @@
 }
 
 @media (max-width: 900px) {
+  .admin-header {
+    height: auto;
+    min-height: var(--header-h);
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 10px 16px;
+  }
+
+  .admin-header-right {
+    margin-left: auto;
+  }
+
   .admin-body {
     flex-direction: column;
   }
@@ -1483,16 +1707,21 @@
     width: 100%;
     border-right: none;
     border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
   }
 
-  .sidebar-list-categories {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 8px;
+  .sidebar-top {
+    padding: 10px 14px 6px;
+    border-bottom: none;
   }
 
-  .sidebar-category-btn {
-    margin-bottom: 0;
+  .sidebar-module-list {
+    flex-direction: row;
+    padding: 4px 10px 10px;
+  }
+
+  .sidebar-module-btn {
+    flex: 1;
   }
 
   .catalog-panel {

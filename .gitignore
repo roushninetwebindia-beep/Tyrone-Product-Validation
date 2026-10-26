@@ -10,3 +10,4 @@ backend/uploads/
 __pycache__/
 *.py[cod]
 *.tsbuildinfo
+venv

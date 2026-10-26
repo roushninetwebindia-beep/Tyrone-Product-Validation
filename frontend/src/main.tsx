@@ -7,6 +7,11 @@ import ProductsSection from './components/Products/Products';
 import ProductsPage from './pages/Products/Products';
 import Specifications from './pages/Specifications/Specifications';
 import Admin from './pages/Admin/Admin';
+import {
+  TicketingForgotPasswordPage,
+  TicketingPortalPage,
+  TicketingResetPasswordPage,
+} from './pages/TicketingAuth/TicketingAuth';
 import Footer from './components/Footer/Footer';
 //@ts-ignore
 import './main.css';
@@ -32,6 +37,10 @@ const App: React.FC = () => {
         <Route path="/products/:category" element={<ProductsPage />} />
         <Route path="/specifications/:productId" element={<Specifications />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/login" element={<Admin loginOnly />} />
+        <Route path="/forgot-password" element={<TicketingForgotPasswordPage />} />
+        <Route path="/reset-password" element={<TicketingResetPasswordPage />} />
+        <Route path="/ticketing" element={<TicketingPortalPage />} />
       </Routes>
     </BrowserRouter>
   );

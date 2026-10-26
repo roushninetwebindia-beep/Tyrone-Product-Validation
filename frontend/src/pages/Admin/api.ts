@@ -8,6 +8,15 @@ import { getApiUrl } from '../../config';
 const BASE = getApiUrl();
 const ADMIN_TOKEN_KEY = 'tyrone_admin_token';
 
+export type TicketingUser = {
+  id: number;
+  display_name: string;
+  email: string;
+  role: 'engineer' | 'ticket_admin';
+  is_active: boolean;
+  created_at: string;
+};
+
 export { getApiUrl };
 export const getAdminToken = () => window.localStorage.getItem(ADMIN_TOKEN_KEY);
 export const setAdminToken = (token: string) => window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
@@ -61,6 +70,15 @@ export const api = {
   auth: {
     login: (body: { username: string; password: string }) => req<{ token: string; username: string }>('POST', '/auth/admin/login', body),
     me: () => req<{ username: string }>('GET', '/auth/admin/me'),
+  },
+  ticketingUsers: {
+    list: () => req<TicketingUser[]>('GET', '/admin/ticketing/users'),
+    create: (body: { display_name: string; email: string; password: string; role: TicketingUser['role'] }) =>
+      req<TicketingUser>('POST', '/admin/ticketing/users', body),
+    update: (id: number, body: { role: TicketingUser['role'] }) =>
+      req<TicketingUser>('PATCH', `/admin/ticketing/users/${id}`, body),
+    setActive: (id: number, is_active: boolean) =>
+      req<TicketingUser>('PATCH', `/admin/ticketing/users/${id}/status`, { is_active }),
   },
   products: {
     list:   ()                    => req<any[]>('GET',    '/products/'),

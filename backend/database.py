@@ -76,3 +76,47 @@ def ensure_product_overview_visibility_column():
         conn.exec_driver_sql(
             "ALTER TABLE products ADD COLUMN show_overview BOOLEAN NOT NULL DEFAULT TRUE"
         )
+
+
+def ensure_ticketing_user_role_column():
+    """Add the role field to ticketing accounts created by earlier versions."""
+    if "ticketing_users" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("ticketing_users")}
+    if "role" in column_names:
+        return
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "ALTER TABLE ticketing_users ADD COLUMN role VARCHAR(30) NOT NULL DEFAULT 'engineer'"
+        )
+
+
+def ensure_ticketing_workspace_ticket_columns():
+    """Add ticket details to workspaces created before admin ticket management."""
+    if "ticketing_workspaces" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("ticketing_workspaces")}
+    with engine.begin() as conn:
+        if "description" not in column_names:
+            conn.exec_driver_sql("ALTER TABLE ticketing_workspaces ADD COLUMN description TEXT NULL")
+        if "created_at" not in column_names:
+            conn.exec_driver_sql(
+                "ALTER TABLE ticketing_workspaces ADD COLUMN created_at DATETIME NULL"
+            )
+            conn.exec_driver_sql(
+                "UPDATE ticketing_workspaces SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
+            )
+
+
+def ensure_daily_task_checklist_column():
+    """Attach existing daily tasks to the currently shared workbook when one exists."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "checklist_workbook_id" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE daily_tasks ADD COLUMN checklist_workbook_id INTEGER NULL")
