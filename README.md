@@ -68,6 +68,12 @@ The backend is configured to use the MySQL database:
 
 `tyrone_product_validation`
 
+The bootstrap administrator credentials are read from
+`ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD` in `backend/.env`.
+If unset, the development defaults shown below are used. Restart the backend
+after changing these values so its administrator account is initialized with
+the configured credentials.
+
 Ticketing user password recovery sends one-time reset links by email. Configure
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`,
 `SMTP_USE_SSL`, `SMTP_STARTTLS`, and `FRONTEND_BASE_URL` in `backend/.env`.
@@ -79,9 +85,12 @@ service-request tickets to engineers by email. After signing in at `/ticketing`,
 an engineer records the emailed ticket as a daily task with its description,
 optional SR-ID and client details, required remarks, status, and date. The
 engineer can select **View** on a task to open the shared Excel checklist,
-update the result, completion checkbox, and remarks for each row, then save that
-progress. Checklist edits do not change the task status. Engineers use the
-existing Close/Reopen controls to mark task status and can edit task details.
+update the result, completion checkbox, remarks, and Process note for each row,
+then save that progress. Engineers can also attach PDF or image references
+beside any row's remarks (up to 10 MB per file); attachments are saved
+immediately, are private to the task, and are visible to admins. Checklist edits
+do not change the task status. Engineers use the existing Close/Reopen controls
+to mark task status and can edit task details.
 
 The admin `Validation` page is the daily Tasks Dashboard: it lists tasks from
 all users, provides status/search filters and XLSX export, and lets admins add
@@ -92,7 +101,12 @@ have a header named `Test Item` in column C, with checklist items below it.
 Task cards are linked to the shared workbook version in use when the task is
 created or first opened. The dashboard shows checklist completion counts and
 lets admins view each task's saved row results and remarks. The admin does not
-send the original service-request email from this application.
+send the original service-request email from this application. In either
+checklist view, the **+** beside the IO-PCI tab creates a worksheet tab, and
+the **+** at the bottom of the selected tab adds a test item to that tab.
+Admin-created columns and rows are shared across tasks using the same
+workbook; rows and columns added by an engineer are private to that task and
+remain visible to the admin in its checklist view.
 
 ## Default Admin Login
 

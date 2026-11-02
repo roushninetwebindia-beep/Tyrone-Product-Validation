@@ -102,6 +102,28 @@ class TicketingUserUpdate(BaseModel):
     role: Literal["engineer", "ticket_admin"] | None = None
 
 
+class TicketingProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=150)
+    email: str | None = None
+    current_password: str | None = Field(default=None, min_length=8, max_length=128)
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Display name is required")
+        return trimmed
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        return normalize_email(value) if value is not None else None
+
+
 class TicketCreate(BaseModel):
     user_id: int
     product_id: int
@@ -249,6 +271,20 @@ def update_ticketing_user_status(user_id: int, body: UserStatusUpdate, db: Sessi
     return serialize_user(user)
 
 
+@admin_router.post("/{user_id}/reset-password")
+def admin_reset_ticketing_user_password(user_id: int, db: Session = Depends(get_db)):
+    user = db.query(TicketingUser).filter(TicketingUser.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    temporary_password = secrets.token_urlsafe(12)
+    user.password_hash = hash_password(temporary_password)
+    db.query(TicketingPasswordReset).filter(TicketingPasswordReset.user_id == user.id).delete()
+    db.commit()
+    revoke_ticketing_tokens(user.id)
+    return {"temporary_password": temporary_password}
+
+
 @tickets_router.get("/options")
 def ticket_creation_options(db: Session = Depends(get_db)):
     engineers = (
@@ -356,6 +392,42 @@ def ticketing_user_me(user_id: int = Depends(require_ticketing_auth), db: Sessio
     if not user or not user.is_active:
         revoke_ticketing_tokens(user_id)
         raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return {"id": user.id, "display_name": user.display_name, "email": user.email, "role": user.role}
+
+
+@auth_router.patch("/me")
+def update_ticketing_user_profile(
+    body: TicketingProfileUpdate,
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = db.query(TicketingUser).filter(TicketingUser.id == user_id).first()
+    if not user or not user.is_active:
+        revoke_ticketing_tokens(user_id)
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+    if body.current_password and not body.new_password:
+        raise HTTPException(status_code=400, detail="Enter a new password to change your password")
+    if body.new_password and not body.current_password:
+        raise HTTPException(status_code=400, detail="Enter your current password to change your password")
+    if body.current_password and not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    if body.email and db.query(TicketingUser).filter(
+        TicketingUser.email == body.email,
+        TicketingUser.id != user.id,
+    ).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+    if body.display_name is not None:
+        user.display_name = body.display_name
+    if body.email is not None:
+        user.email = body.email
+    if body.new_password:
+        user.password_hash = hash_password(body.new_password)
+
+    db.commit()
+    db.refresh(user)
     return {"id": user.id, "display_name": user.display_name, "email": user.email, "role": user.role}
 
 

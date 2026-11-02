@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -64,6 +64,22 @@ class TicketingPasswordReset(Base):
     )
 
 
+class CommandReferenceColumn(Base):
+    __tablename__ = "command_reference_columns"
+    __table_args__ = (UniqueConstraint("name", name="uq_command_reference_column_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class CommandReferenceRow(Base):
+    __tablename__ = "command_reference_rows"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    values: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+
+
 class DailyTaskWorkbook(Base):
     __tablename__ = "daily_task_workbooks"
 
@@ -88,6 +104,47 @@ class DailyTaskChecklistItem(Base):
     test_item: Mapped[str] = mapped_column(String(250), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class DailyTaskChecklistSheet(Base):
+    __tablename__ = "daily_task_checklist_sheets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    workbook_id: Mapped[int] = mapped_column(
+        ForeignKey("daily_task_workbooks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sheet_name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+
+class DailyTaskCustomChecklistSheet(Base):
+    __tablename__ = "daily_task_custom_checklist_sheets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    sheet_name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+
+class DailyTaskCustomChecklistItem(Base):
+    __tablename__ = "daily_task_custom_checklist_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    sheet_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    category: Mapped[str] = mapped_column(String(150), nullable=False, default="")
+    subcategory: Mapped[str] = mapped_column(String(150), nullable=False, default="")
+    test_item: Mapped[str] = mapped_column(String(250), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    result: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    process: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        nullable=False,
+    )
 
 
 class DailyTask(Base):
@@ -129,11 +186,27 @@ class DailyTaskChecklistProgress(Base):
     is_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     result: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    process: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         nullable=False,
+    )
+
+
+class DailyTaskChecklistDocument(Base):
+    __tablename__ = "daily_task_checklist_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    checklist_item_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
 
 

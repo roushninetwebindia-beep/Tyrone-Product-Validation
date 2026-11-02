@@ -2,6 +2,9 @@ import unittest
 import asyncio
 from datetime import date
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi import UploadFile
@@ -11,17 +14,27 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base
-from models import DailyTask, DailyTaskWorkbook, TicketingUser
+from models import DailyTask, DailyTaskCustomChecklistItem, DailyTaskWorkbook, TicketingUser
 from routers.daily_tasks import (
     AdminDailyTaskCreate,
     ChecklistProgressUpdate,
+    ChecklistItemCreate,
+    ChecklistSheetCreate,
     DailyTaskCreate,
     DailyTaskUpdate,
     admin_create_daily_task,
     admin_delete_daily_task,
     get_task_checklist_for_admin,
     get_my_task_checklist,
+    get_my_checklist_document,
+    get_checklist_document_for_admin,
+    add_my_task_checklist_item,
+    add_my_task_checklist_sheet,
+    add_shared_task_checklist_item,
+    add_shared_task_checklist_sheet,
     update_my_task_checklist_item,
+    upload_my_checklist_document,
+    delete_my_checklist_document,
     upload_shared_daily_task_checklist,
     export_daily_tasks,
     create_my_daily_task,
@@ -148,11 +161,17 @@ class DailyTaskApiTests(unittest.TestCase):
 
         first_update = update_my_task_checklist_item(
             created["id"], first_id,
-            ChecklistProgressUpdate(is_done=True, result="Pass", remarks="Connection is stable"),
+            ChecklistProgressUpdate(
+                is_done=True,
+                result="Pass",
+                remarks="Connection is stable",
+                process="Ran the network diagnostic",
+            ),
             self.user.id, self.db,
         )
         self.assertEqual(first_update["task"]["status"], "in_progress")
         self.assertEqual(first_update["item"]["remarks"], "Connection is stable")
+        self.assertEqual(first_update["item"]["process"], "Ran the network diagnostic")
         second_update = update_my_task_checklist_item(
             created["id"], second_id,
             ChecklistProgressUpdate(is_done=True, result="Pass", remarks=""),
@@ -170,10 +189,210 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(admin_task["total_checklist_items"], 2)
         admin_checklist = get_task_checklist_for_admin(created["id"], self.db)
         self.assertEqual(admin_checklist["items"][0]["remarks"], "Connection is stable")
+        self.assertEqual(admin_checklist["items"][0]["process"], "Ran the network diagnostic")
 
         with self.assertRaises(HTTPException) as error:
             get_my_task_checklist(created["id"], self.other_user.id, self.db)
         self.assertEqual(error.exception.status_code, 404)
+
+    def test_checklist_columns_and_rows_are_shared_or_task_private_as_intended(self):
+        source = Workbook()
+        source.active.title = "Master Checklist"
+        source.active.append(["Category", "Subcategory", "Test Item", "Description"])
+        source.active.append(["System", "Basics", "Verify system", "Check basic system behavior"])
+        contents = BytesIO()
+        source.save(contents)
+        source.close()
+        asyncio.run(upload_shared_daily_task_checklist(
+            UploadFile(filename="shared-checklist.xlsx", file=BytesIO(contents.getvalue())),
+            self.db,
+        ))
+        task = create_my_daily_task(
+            DailyTaskCreate(task="Validate server", remarks="Begin validation"),
+            self.user.id,
+            self.db,
+        )
+
+        added_column = add_shared_task_checklist_sheet(
+            task["id"], ChecklistSheetCreate(sheet_name="IPMI-BMC"), self.db
+        )
+        self.assertEqual(added_column["sheet_name"], "IPMI-BMC")
+        shared_row = add_shared_task_checklist_item(
+            task["id"],
+            ChecklistItemCreate(
+                sheet_name="IPMI-BMC",
+                test_item="Verify remote power control",
+                description="Validate power operations from BMC",
+            ),
+            self.db,
+        )
+        self.assertEqual(shared_row["item"]["test_item"], "Verify remote power control")
+
+        private_column = add_my_task_checklist_sheet(
+            task["id"], ChecklistSheetCreate(sheet_name="SFP+ / DAC / AOC / Fiber"),
+            self.user.id, self.db,
+        )
+        private_row = add_my_task_checklist_item(
+            task["id"],
+            ChecklistItemCreate(
+                sheet_name=private_column["sheet_name"],
+                test_item="Validate cable link-up and throughput",
+            ),
+            self.user.id,
+            self.db,
+        )["item"]
+        self.assertLess(private_row["id"], 0)
+        admin_private_row = add_shared_task_checklist_item(
+            task["id"],
+            ChecklistItemCreate(
+                sheet_name=private_column["sheet_name"],
+                test_item="Admin-added task-specific cable check",
+            ),
+            self.db,
+        )["item"]
+        self.assertLess(admin_private_row["id"], 0)
+        self.assertEqual(self.db.query(DailyTaskCustomChecklistItem).count(), 2)
+
+        checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
+        self.assertIn("Master Checklist", checklist["sheets"])
+        self.assertIn("IPMI-BMC", checklist["sheets"])
+        self.assertIn("SFP+ / DAC / AOC / Fiber", checklist["sheets"])
+        self.assertEqual(len(checklist["items"]), 4)
+        with self.assertRaises(HTTPException) as error:
+            add_shared_task_checklist_sheet(
+                task["id"], ChecklistSheetCreate(sheet_name="ipmi-bmc"), self.db
+            )
+        self.assertEqual(error.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as error:
+            add_my_task_checklist_sheet(
+                task["id"], ChecklistSheetCreate(sheet_name="Private tab"),
+                self.other_user.id, self.db,
+            )
+        self.assertEqual(error.exception.status_code, 404)
+
+        update_my_task_checklist_item(
+            task["id"],
+            private_row["id"],
+            ChecklistProgressUpdate(
+                is_done=True,
+                result="Pass",
+                remarks="Link and throughput passed",
+                process="Checked link and throughput",
+            ),
+            self.user.id,
+            self.db,
+        )
+        admin_checklist = get_task_checklist_for_admin(task["id"], self.db)
+        visible_private_row = next(item for item in admin_checklist["items"] if item["id"] == private_row["id"])
+        self.assertTrue(visible_private_row["is_done"])
+        self.assertEqual(visible_private_row["remarks"], "Link and throughput passed")
+        self.assertEqual(visible_private_row["process"], "Checked link and throughput")
+        self.assertEqual(admin_checklist["sheets"], checklist["sheets"])
+        task_summary = list_my_daily_tasks(self.user.id, self.db)["tasks"][0]
+        self.assertEqual(task_summary["total_checklist_items"], 4)
+        self.assertEqual(task_summary["completed_checklist_items"], 1)
+
+    def test_checklist_documents_attach_to_shared_and_private_rows(self):
+        source = Workbook()
+        source.active.title = "Master Checklist"
+        source.active.append(["Category", "Subcategory", "Test Item", "Description"])
+        source.active.append(["System", "Basics", "Verify system", "Check basic system behavior"])
+        contents = BytesIO()
+        source.save(contents)
+        source.close()
+        asyncio.run(upload_shared_daily_task_checklist(
+            UploadFile(filename="shared-checklist.xlsx", file=BytesIO(contents.getvalue())),
+            self.db,
+        ))
+        task = create_my_daily_task(
+            DailyTaskCreate(task="Validate server", remarks="Begin validation"),
+            self.user.id,
+            self.db,
+        )
+        private_sheet = add_my_task_checklist_sheet(
+            task["id"],
+            ChecklistSheetCreate(sheet_name="IPMI-BMC"),
+            self.user.id,
+            self.db,
+        )
+        shared_item = get_my_task_checklist(task["id"], self.user.id, self.db)["items"][0]
+        private_item = add_my_task_checklist_item(
+            task["id"],
+            ChecklistItemCreate(sheet_name=private_sheet["sheet_name"], test_item="Verify BMC access"),
+            self.user.id,
+            self.db,
+        )["item"]
+
+        with TemporaryDirectory() as directory:
+            with patch("routers.daily_tasks.CHECKLIST_DOCUMENT_DIR", Path(directory)):
+                uploaded = asyncio.run(upload_my_checklist_document(
+                    task["id"],
+                    shared_item["id"],
+                    UploadFile(filename="client-reference.pdf", file=BytesIO(b"%PDF-1.4 reference")),
+                    self.user.id,
+                    self.db,
+                ))
+                self.assertEqual(uploaded["filename"], "client-reference.pdf")
+                self.assertEqual(uploaded["content_type"], "application/pdf")
+
+                private_upload = asyncio.run(upload_my_checklist_document(
+                    task["id"],
+                    private_item["id"],
+                    UploadFile(filename="bmc-photo.png", file=BytesIO(b"\x89PNG\r\n\x1a\nimage")),
+                    self.user.id,
+                    self.db,
+                ))
+                checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
+                shared_docs = next(item for item in checklist["items"] if item["id"] == shared_item["id"])["documents"]
+                private_docs = next(item for item in checklist["items"] if item["id"] == private_item["id"])["documents"]
+                self.assertEqual([document["id"] for document in shared_docs], [uploaded["id"]])
+                self.assertEqual([document["id"] for document in private_docs], [private_upload["id"]])
+                self.assertEqual(private_docs[0]["content_type"], "image/png")
+
+                user_file = get_my_checklist_document(
+                    task["id"], shared_item["id"], uploaded["id"], self.user.id, self.db
+                )
+                self.assertEqual(user_file.media_type, "application/pdf")
+                self.assertIn("inline", user_file.headers["content-disposition"])
+                admin_file = get_checklist_document_for_admin(
+                    task["id"], shared_item["id"], uploaded["id"], self.db
+                )
+                self.assertEqual(admin_file.media_type, "application/pdf")
+                admin_checklist = get_task_checklist_for_admin(task["id"], self.db)
+                self.assertEqual(
+                    next(item for item in admin_checklist["items"] if item["id"] == shared_item["id"])["documents"][0]["filename"],
+                    "client-reference.pdf",
+                )
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(upload_my_checklist_document(
+                        task["id"],
+                        shared_item["id"],
+                        UploadFile(filename="not-a-pdf.pdf", file=BytesIO(b"not a PDF")),
+                        self.user.id,
+                        self.db,
+                    ))
+                self.assertEqual(error.exception.status_code, 400)
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(upload_my_checklist_document(
+                        task["id"],
+                        shared_item["id"],
+                        UploadFile(filename="other-user.pdf", file=BytesIO(b"%PDF-1.4 private")),
+                        self.other_user.id,
+                        self.db,
+                    ))
+                self.assertEqual(error.exception.status_code, 404)
+
+                delete_my_checklist_document(
+                    task["id"], shared_item["id"], uploaded["id"], self.user.id, self.db
+                )
+                self.assertEqual(
+                    next(item for item in get_my_task_checklist(task["id"], self.user.id, self.db)["items"]
+                         if item["id"] == shared_item["id"])["documents"],
+                    [],
+                )
+                self.assertEqual(len(list(Path(directory).iterdir())), 1)
+                self.assertEqual(admin_delete_daily_task(task["id"], self.db)["message"], "Daily task deleted")
+                self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_shared_workbook_rejects_non_xlsx_and_invalid_checklists(self):
         with self.assertRaises(HTTPException) as error:

@@ -10,10 +10,13 @@ from typing import Optional
 from fastapi import Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app_config import load_local_env
 from models import AdminUser
 
-ADMIN_USERNAME = "admin"
-ADMIN_PASSWORD = "Netweb@123"
+load_local_env()
+
+ADMIN_USERNAME = os.getenv("ADMIN_BOOTSTRAP_USERNAME", "admin").strip() or "admin"
+ADMIN_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "Netweb@123")
 _TOKEN_STORE: dict[str, str] = {}
 _TICKETING_TOKEN_STORE: dict[str, int] = {}
 
@@ -84,15 +87,22 @@ def revoke_ticketing_tokens(user_id: int) -> None:
 
 def ensure_admin_user(db: Session) -> None:
     user = db.query(AdminUser).filter(AdminUser.username == ADMIN_USERNAME).first()
-    password_hash = hash_password(ADMIN_PASSWORD)
-
     if not user:
-        user = AdminUser(username=ADMIN_USERNAME, password_hash=password_hash, is_active=True)
+        user = AdminUser(
+            username=ADMIN_USERNAME,
+            password_hash=hash_password(ADMIN_PASSWORD),
+            is_active=True,
+        )
         db.add(user)
         db.commit()
         return
 
+    changed = False
     if not verify_password(ADMIN_PASSWORD, user.password_hash):
-        user.password_hash = password_hash
+        user.password_hash = hash_password(ADMIN_PASSWORD)
+        changed = True
+    if not user.is_active:
         user.is_active = True
+        changed = True
+    if changed:
         db.commit()

@@ -50,6 +50,62 @@ class TicketingAuthTests(unittest.TestCase):
         )
         self.assertEqual(updated["role"], "ticket_admin")
 
+    def test_user_can_update_own_profile_and_password(self):
+        created = self.create_engineer()
+        user = self.db.query(TicketingUser).filter(TicketingUser.id == created["id"]).first()
+        user.password_hash = ticketing.hash_password("InitialPassword123")
+        self.db.commit()
+
+        updated = ticketing.update_ticketing_user_profile(
+            ticketing.TicketingProfileUpdate(
+                display_name="  Updated Engineer ",
+                email=" UPDATED@example.test ",
+                current_password="InitialPassword123",
+                new_password="NewPassword123",
+            ),
+            created["id"],
+            self.db,
+        )
+
+        self.assertEqual(updated["display_name"], "Updated Engineer")
+        self.assertEqual(updated["email"], "updated@example.test")
+        saved_user = self.db.query(TicketingUser).filter(TicketingUser.id == created["id"]).first()
+        self.assertTrue(ticketing.verify_password("NewPassword123", saved_user.password_hash))
+
+    def test_profile_password_update_requires_correct_current_password(self):
+        created = self.create_engineer()
+        with self.assertRaises(HTTPException) as invalid_password:
+            ticketing.update_ticketing_user_profile(
+                ticketing.TicketingProfileUpdate(
+                    current_password="WrongPassword",
+                    new_password="NewPassword123",
+                ),
+                created["id"],
+                self.db,
+            )
+
+        self.assertEqual(invalid_password.exception.status_code, 400)
+
+    def test_admin_can_issue_temporary_password_and_revoke_existing_sessions(self):
+        created = self.create_engineer()
+        user = self.db.query(TicketingUser).filter(TicketingUser.id == created["id"]).first()
+        user.password_hash = ticketing.hash_password("InitialPassword123")
+        self.db.commit()
+        existing_token = ticketing.issue_ticketing_token(user.id)
+
+        result = ticketing.admin_reset_ticketing_user_password(user.id, self.db)
+
+        self.assertGreaterEqual(len(result["temporary_password"]), 8)
+        user = self.db.query(TicketingUser).filter(TicketingUser.id == created["id"]).first()
+        self.assertTrue(ticketing.verify_password(result["temporary_password"], user.password_hash))
+        with self.assertRaises(HTTPException):
+            require_ticketing_auth(f"Bearer {existing_token}")
+        login = ticketing.ticketing_user_login(
+            ticketing.TicketingLogin(email=created["email"], password=result["temporary_password"]),
+            self.db,
+        )
+        self.assertEqual(require_ticketing_auth(f"Bearer {login['token']}"), created["id"])
+
     def test_ticket_contains_only_checks_matching_selected_motherboard(self):
         x13 = Product(
             title="X13 Board",

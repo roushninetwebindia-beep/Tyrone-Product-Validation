@@ -19,13 +19,14 @@ from database import (
     engine,
     ensure_download_visibility_column,
     ensure_daily_task_checklist_column,
+    ensure_daily_task_checklist_process_columns,
     ensure_product_image_url_column,
     ensure_product_overview_visibility_column,
     ensure_ticketing_user_role_column,
     ensure_ticketing_workspace_ticket_columns,
 )
 from models import Base
-from routers import products, specifications, admin, auth, daily_tasks, ticketing
+from routers import products, specifications, admin, auth, daily_tasks, ticketing, command_reference
 from sqlalchemy.orm import Session
 
 # Auto-create tables on startup (idempotent)
@@ -36,6 +37,7 @@ ensure_product_overview_visibility_column()
 ensure_ticketing_user_role_column()
 ensure_ticketing_workspace_ticket_columns()
 ensure_daily_task_checklist_column()
+ensure_daily_task_checklist_process_columns()
 with Session(engine) as db:
     ensure_admin_user(db)
 
@@ -63,6 +65,8 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(ticketing.admin_router)
 app.include_router(ticketing.auth_router)
+app.include_router(command_reference.user_router)
+app.include_router(command_reference.admin_router)
 app.include_router(daily_tasks.user_router)
 app.include_router(daily_tasks.admin_router)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")

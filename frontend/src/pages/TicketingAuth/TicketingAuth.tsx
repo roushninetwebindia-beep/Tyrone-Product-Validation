@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getApiUrl } from '../../config';
+import CommandReference from '../Validation/CommandReference';
 import {
   TICKETING_TOKEN_KEY,
   userDailyTasksApi,
@@ -14,10 +15,21 @@ import './TicketingAuth.css';
 
 type TicketingIdentity = { id: number; display_name: string; email: string; role: 'engineer' | 'ticket_admin' };
 type AuthMode = 'forgot' | 'reset';
+type ChecklistAddForm = {
+  kind: 'sheet' | 'item';
+  sheetName: string;
+  testItem: string;
+  description: string;
+};
 
-const ticketingRequest = async <T,>(path: string, body?: object, token?: string): Promise<T> => {
+const ticketingRequest = async <T,>(
+  path: string,
+  body?: object,
+  token?: string,
+  method?: 'GET' | 'POST' | 'PATCH'
+): Promise<T> => {
   const response = await fetch(`${getApiUrl()}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: method || (body ? 'POST' : 'GET'),
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -162,6 +174,12 @@ export const TicketingResetPasswordPage: React.FC = () => <TicketingAuthPage mod
 export const TicketingPortalPage: React.FC = () => {
   const navigate = useNavigate();
   const [identity, setIdentity] = useState<TicketingIdentity | null>(null);
+  const [activeSection, setActiveSection] = useState<'tasks' | 'commands' | 'settings'>('tasks');
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 768);
+  const [profileForm, setProfileForm] = useState({ displayName: '', email: '', currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileNotice, setProfileNotice] = useState('');
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
@@ -176,7 +194,12 @@ export const TicketingPortalPage: React.FC = () => {
   const [selectedSheet, setSelectedSheet] = useState('');
   const [checklistLoading, setChecklistLoading] = useState(false);
   const [checklistSavingId, setChecklistSavingId] = useState<number | null>(null);
+  const [checklistSavedId, setChecklistSavedId] = useState<number | null>(null);
+  const [checklistDocumentUploadingId, setChecklistDocumentUploadingId] = useState<number | null>(null);
+  const [checklistDocumentDeletingId, setChecklistDocumentDeletingId] = useState<number | null>(null);
   const [checklistError, setChecklistError] = useState('');
+  const [checklistAddForm, setChecklistAddForm] = useState<ChecklistAddForm | null>(null);
+  const [savingChecklistAdd, setSavingChecklistAdd] = useState(false);
 
   const loadTasks = useCallback(async () => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
@@ -204,7 +227,16 @@ export const TicketingPortalPage: React.FC = () => {
     }
 
     ticketingRequest<TicketingIdentity>('/auth/users/me', undefined, token)
-      .then(setIdentity)
+      .then((currentIdentity) => {
+        setIdentity(currentIdentity);
+        setProfileForm({
+          displayName: currentIdentity.display_name,
+          email: currentIdentity.email,
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: '',
+        });
+      })
       .catch(() => {
         window.localStorage.removeItem(TICKETING_TOKEN_KEY);
         navigate('/login', { replace: true });
@@ -220,6 +252,53 @@ export const TicketingPortalPage: React.FC = () => {
   const handleLogout = () => {
     window.localStorage.removeItem(TICKETING_TOKEN_KEY);
     navigate('/login', { replace: true });
+  };
+
+  const selectSection = (section: 'tasks' | 'commands' | 'settings') => {
+    setActiveSection(section);
+    if (window.matchMedia('(max-width: 768px)').matches) setSidebarOpen(false);
+  };
+
+  const saveProfile = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token) return navigate('/login', { replace: true });
+    setProfileError('');
+    setProfileNotice('');
+    if (profileForm.newPassword !== profileForm.confirmPassword) {
+      setProfileError('New passwords do not match.');
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const updated = await ticketingRequest<TicketingIdentity>(
+        '/auth/users/me',
+        {
+          display_name: profileForm.displayName.trim(),
+          email: profileForm.email.trim(),
+          ...(profileForm.newPassword ? {
+            current_password: profileForm.currentPassword,
+            new_password: profileForm.newPassword,
+          } : {}),
+        },
+        token,
+        'PATCH'
+      );
+      setIdentity(updated);
+      setProfileForm({
+        displayName: updated.display_name,
+        email: updated.email,
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
+      setProfileNotice('Your profile has been updated.');
+    } catch (cause) {
+      setProfileError(cause instanceof Error ? cause.message : 'Unable to update your profile.');
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const today = () => {
@@ -287,12 +366,13 @@ export const TicketingPortalPage: React.FC = () => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token) return navigate('/login', { replace: true });
     setChecklist(null);
+    setChecklistSavedId(null);
     setChecklistError('');
     setChecklistLoading(true);
     try {
       const result = await userDailyTasksApi.checklist(token, task.id);
       setChecklist(result);
-      setSelectedSheet(result.items[0]?.sheet_name || '');
+      setSelectedSheet(result.sheets[0] || '');
     } catch (cause) {
       setChecklistError(cause instanceof Error ? cause.message : 'Unable to open the checklist.');
     } finally {
@@ -301,6 +381,7 @@ export const TicketingPortalPage: React.FC = () => {
   };
 
   const editChecklistItem = (itemId: number, updates: Partial<DailyTaskChecklistItem>) => {
+    setChecklistSavedId((current) => current === itemId ? null : current);
     setChecklist((current) => current ? {
       ...current,
       items: current.items.map((item) => item.id === itemId ? { ...item, ...updates } : item),
@@ -311,12 +392,14 @@ export const TicketingPortalPage: React.FC = () => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token || !checklist) return navigate('/login', { replace: true });
     setChecklistSavingId(item.id);
+    setChecklistSavedId(null);
     setChecklistError('');
     try {
       const saved = await userDailyTasksApi.updateChecklistItem(token, checklist.task.id, item.id, {
         is_done: item.is_done,
         result: item.result,
         remarks: item.remarks,
+        process: item.process,
       });
       setChecklist((current) => current ? {
         ...current,
@@ -324,11 +407,124 @@ export const TicketingPortalPage: React.FC = () => {
         items: current.items.map((entry) => entry.id === saved.item.id ? saved.item : entry),
       } : current);
       setTasks((current) => current.map((entry) => entry.id === saved.task.id ? saved.task : entry));
-      setNotice('Checklist progress saved.');
+      setChecklistSavedId(item.id);
+      window.setTimeout(() => {
+        setChecklistSavedId((current) => current === item.id ? null : current);
+      }, 2500);
     } catch (cause) {
       setChecklistError(cause instanceof Error ? cause.message : 'Unable to save checklist progress.');
     } finally {
       setChecklistSavingId(null);
+    }
+  };
+
+  const uploadChecklistDocuments = async (item: DailyTaskChecklistItem, files: File[]) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token || !checklist) return navigate('/login', { replace: true });
+    setChecklistDocumentUploadingId(item.id);
+    setChecklistError('');
+    try {
+      for (const file of files) {
+        const document = await userDailyTasksApi.uploadChecklistDocument(
+          token, checklist.task.id, item.id, file
+        );
+        setChecklist((current) => current ? {
+          ...current,
+          items: current.items.map((entry) => entry.id === item.id
+            ? { ...entry, documents: [...entry.documents, document] }
+            : entry),
+        } : current);
+      }
+    } catch (cause) {
+      setChecklistError(cause instanceof Error ? cause.message : 'Unable to attach the document.');
+    } finally {
+      setChecklistDocumentUploadingId(null);
+    }
+  };
+
+  const openChecklistDocument = async (item: DailyTaskChecklistItem, documentId: number) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token || !checklist) return navigate('/login', { replace: true });
+    const documentWindow = window.open('', '_blank');
+    if (!documentWindow) {
+      setChecklistError('Allow pop-ups to open checklist documents.');
+      return;
+    }
+    documentWindow.opener = null;
+    setChecklistError('');
+    try {
+      const file = await userDailyTasksApi.openChecklistDocument(
+        token, checklist.task.id, item.id, documentId
+      );
+      const url = URL.createObjectURL(file);
+      documentWindow.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      documentWindow.close();
+      setChecklistError(cause instanceof Error ? cause.message : 'Unable to open the document.');
+    }
+  };
+
+  const deleteChecklistDocument = async (item: DailyTaskChecklistItem, documentId: number) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token || !checklist) return navigate('/login', { replace: true });
+    setChecklistDocumentDeletingId(documentId);
+    setChecklistError('');
+    try {
+      await userDailyTasksApi.deleteChecklistDocument(
+        token, checklist.task.id, item.id, documentId
+      );
+      setChecklist((current) => current ? {
+        ...current,
+        items: current.items.map((entry) => entry.id === item.id
+          ? { ...entry, documents: entry.documents.filter((document) => document.id !== documentId) }
+          : entry),
+      } : current);
+    } catch (cause) {
+      setChecklistError(cause instanceof Error ? cause.message : 'Unable to remove the document.');
+    } finally {
+      setChecklistDocumentDeletingId(null);
+    }
+  };
+
+  const openAddChecklistSheet = () => {
+    setChecklistError('');
+    setChecklistAddForm({ kind: 'sheet', sheetName: '', testItem: '', description: '' });
+  };
+
+  const openAddChecklistItem = (sheetName: string) => {
+    setChecklistError('');
+    setChecklistAddForm({ kind: 'item', sheetName, testItem: '', description: '' });
+  };
+
+  const saveChecklistAdd = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token || !checklist || !checklistAddForm) return navigate('/login', { replace: true });
+    setSavingChecklistAdd(true);
+    setChecklistError('');
+    try {
+      if (checklistAddForm.kind === 'sheet') {
+        const added = await userDailyTasksApi.addChecklistSheet(
+          token, checklist.task.id, checklistAddForm.sheetName.trim()
+        );
+        setChecklist((current) => current ? { ...current, sheets: [...current.sheets, added.sheet_name] } : current);
+        setSelectedSheet(added.sheet_name);
+      } else {
+        const added = await userDailyTasksApi.addChecklistItem(token, checklist.task.id, {
+          sheet_name: checklistAddForm.sheetName,
+          category: '',
+          subcategory: '',
+          test_item: checklistAddForm.testItem.trim(),
+          description: checklistAddForm.description.trim(),
+        });
+        setChecklist((current) => current ? { ...current, items: [...current.items, added.item] } : current);
+      }
+      setChecklistAddForm(null);
+    } catch (cause) {
+      setChecklistError(cause instanceof Error ? cause.message : 'Unable to update the checklist.');
+    } finally {
+      setSavingChecklistAdd(false);
     }
   };
 
@@ -342,7 +538,8 @@ export const TicketingPortalPage: React.FC = () => {
   });
   const inProgressCount = tasks.filter((task) => task.status === 'in_progress').length;
   const closedCount = tasks.length - inProgressCount;
-  const sheetNames = checklist ? [...new Set(checklist.items.map((item) => item.sheet_name))] : [];
+  const sheetNames = checklist ? [...new Set([...checklist.sheets, ...checklist.items.map((item) => item.sheet_name)])] : [];
+  const hasIoPciSheet = sheetNames.some((sheetName) => sheetName.toLowerCase() === 'io-pci');
   const visibleChecklistItems = checklist?.items.filter((item) => item.sheet_name === selectedSheet) || [];
 
   if (loading || !identity) {
@@ -352,6 +549,16 @@ export const TicketingPortalPage: React.FC = () => {
   return (
     <main className="ticket-portal-shell">
       <header className="ticket-portal-header">
+        <button
+          type="button"
+          className="ticket-portal-sidebar-toggle"
+          aria-label={sidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={sidebarOpen}
+          aria-controls="ticket-user-navigation"
+          onClick={() => setSidebarOpen((open) => !open)}
+        >
+          <span></span><span></span><span></span>
+        </button>
         <Link className="ticket-auth-brand" to="/">
           <span className="ticket-auth-logo">TV</span>
           <span>Tyrone Daily Tasks</span>
@@ -360,7 +567,7 @@ export const TicketingPortalPage: React.FC = () => {
           <summary className="ticket-portal-profile-trigger" aria-label="Open user profile">
             <span className="ticket-portal-profile-avatar">{identity.display_name.trim().slice(0, 1).toUpperCase() || 'U'}</span>
             <span>{identity.display_name}</span>
-            <span className="ticket-portal-profile-chevron" aria-hidden="true">⌄</span>
+            <span className="ticket-portal-profile-chevron" aria-hidden="true"></span>
           </summary>
           <div className="ticket-portal-profile-panel">
             <p className="ticket-portal-profile-eyebrow">PROFILE</p>
@@ -373,7 +580,28 @@ export const TicketingPortalPage: React.FC = () => {
           </div>
         </details>
       </header>
-      <section className="ticket-portal-content">
+      <div className="ticket-portal-layout">
+        <aside className={`ticket-portal-sidebar ${sidebarOpen ? 'is-open' : 'is-closed'}`} id="ticket-user-navigation" aria-hidden={!sidebarOpen}>
+          <p>WORKSPACE</p>
+          <nav aria-label="User navigation">
+            <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'tasks' ? 'active' : ''} aria-current={activeSection === 'tasks' ? 'page' : undefined} onClick={() => selectSection('tasks')}>
+              <span aria-hidden="true">▤</span> My Daily Tasks
+            </button>
+            <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'commands' ? 'active' : ''} aria-current={activeSection === 'commands' ? 'page' : undefined} onClick={() => selectSection('commands')}>
+              <span aria-hidden="true">⌘</span> Command Reference
+            </button>
+            <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'settings' ? 'active' : ''} aria-current={activeSection === 'settings' ? 'page' : undefined} onClick={() => selectSection('settings')}>
+              <span aria-hidden="true">⚙</span> Settings
+            </button>
+          </nav>
+          <div className="ticket-portal-sidebar-account">
+            <span className="ticket-portal-profile-avatar">{identity.display_name.trim().slice(0, 1).toUpperCase() || 'U'}</span>
+            <span><strong>{identity.display_name}</strong><small>{identity.role === 'ticket_admin' ? 'Ticket admin' : 'Engineer'}</small></span>
+          </div>
+        </aside>
+        <section className="ticket-portal-content">
+          {activeSection === 'tasks' ? (
+            <>
         <p className="ticket-auth-kicker">TICKETING ACCOUNT</p>
         <h1>My Daily Tasks</h1>
         <p className="ticket-portal-email">Signed in as {identity.email}</p>
@@ -422,17 +650,59 @@ export const TicketingPortalPage: React.FC = () => {
             )) : <p className="daily-task-empty">{tasks.length ? 'No tasks match your search or status.' : 'No daily tasks yet. Add a task using the SR-ID and details from your manager’s email.'}</p>}
           </div>
         </section>
-      </section>
+            </>
+          ) : activeSection === 'commands' ? (
+            <CommandReference mode="user" />
+          ) : (
+            <section className="ticket-settings">
+              <p className="ticket-auth-kicker">ACCOUNT</p>
+              <h1>Settings</h1>
+              <p className="ticket-settings-description">Update your profile details or change your password.</p>
+              {profileError ? <div className="ticket-auth-message error" role="alert">{profileError}</div> : null}
+              {profileNotice ? <div className="ticket-auth-message success" role="status">{profileNotice}</div> : null}
+              <form className="ticket-auth-form ticket-settings-form" onSubmit={(event) => void saveProfile(event)}>
+                <label>
+                  Display name
+                  <input autoComplete="name" required maxLength={150} value={profileForm.displayName} onChange={(event) => setProfileForm({ ...profileForm, displayName: event.target.value })} />
+                </label>
+                <label>
+                  Email address
+                  <input autoComplete="email" type="email" required value={profileForm.email} onChange={(event) => setProfileForm({ ...profileForm, email: event.target.value })} />
+                </label>
+                <div className="ticket-settings-password-heading">
+                  <strong>Change password</strong>
+                  <span>Leave these fields blank to keep your current password.</span>
+                </div>
+                <label>
+                  Current password
+                  <input autoComplete="current-password" type="password" minLength={8} maxLength={128} value={profileForm.currentPassword} onChange={(event) => setProfileForm({ ...profileForm, currentPassword: event.target.value })} />
+                </label>
+                <label>
+                  New password
+                  <input autoComplete="new-password" type="password" minLength={8} maxLength={128} value={profileForm.newPassword} onChange={(event) => setProfileForm({ ...profileForm, newPassword: event.target.value })} />
+                </label>
+                <label>
+                  Confirm new password
+                  <input autoComplete="new-password" type="password" minLength={8} maxLength={128} value={profileForm.confirmPassword} onChange={(event) => setProfileForm({ ...profileForm, confirmPassword: event.target.value })} />
+                </label>
+                <button className="ticket-auth-submit" type="submit" disabled={profileSaving}>
+                  {profileSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </form>
+            </section>
+          )}
+        </section>
+      </div>
       {draft ? (
         <div className="daily-task-modal-backdrop" role="presentation">
           <section className="daily-task-modal" role="dialog" aria-modal="true" aria-labelledby="daily-task-modal-title">
             <header><div><h2 id="daily-task-modal-title">Daily Task Input</h2><p>Log a ticket from your manager and track its progress.</p></div>
               <button type="button" aria-label="Close" onClick={() => { setDraft(null); setEditingTask(null); }}>×</button></header>
             <form onSubmit={(event) => void saveTask(event)}>
-              <label>Task <span>*</span><input required maxLength={5000} placeholder="Enter task description" value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} /></label>
+              <label>Task *<span></span><input required maxLength={5000} placeholder="Enter task description" value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} /></label>
               <label>SR-ID<input maxLength={150} placeholder="Enter Service Request ID" value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} /></label>
               <label>Client Details<input maxLength={5000} placeholder="Enter client details" value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} /></label>
-              <label>Remarks <span>*</span><textarea required rows={4} maxLength={10000} placeholder="Enter remarks..." value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} /></label>
+              <label>Remarks *<span></span><textarea required rows={4} maxLength={10000} placeholder="Enter remarks..." value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} /></label>
               <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="in_progress">In Progress</option><option value="closed">Closed</option></select></label>
               <label>Date<input type="date" required value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
@@ -460,14 +730,20 @@ export const TicketingPortalPage: React.FC = () => {
                 </div>
                 <nav className="daily-task-sheet-tabs" aria-label="Checklist worksheets">
                   {sheetNames.map((sheetName) => (
-                    <button key={sheetName} type="button" className={selectedSheet === sheetName ? 'active' : ''} onClick={() => setSelectedSheet(sheetName)}>
-                      {sheetName}
-                    </button>
+                    <React.Fragment key={sheetName}>
+                      <button type="button" className={selectedSheet === sheetName ? 'active' : ''} onClick={() => setSelectedSheet(sheetName)}>
+                        {sheetName}
+                      </button>
+                      {sheetName.toLowerCase() === 'io-pci' ? (
+                        <button type="button" className="daily-task-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button>
+                      ) : null}
+                    </React.Fragment>
                   ))}
+                  {!hasIoPciSheet ? <button type="button" className="daily-task-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button> : null}
                 </nav>
                 <div className="daily-task-checklist-table-wrap">
                   <table className="daily-task-checklist-table">
-                    <thead><tr><th>Test item</th><th>Result</th><th>Done</th><th>Remarks</th><th>Save</th></tr></thead>
+                    <thead><tr><th>Test item</th><th>Result</th><th>Done</th><th>Remarks</th><th>Documents</th><th>Process</th><th>Save</th></tr></thead>
                     <tbody>
                       {visibleChecklistItems.map((item) => (
                         <tr key={item.id}>
@@ -481,13 +757,87 @@ export const TicketingPortalPage: React.FC = () => {
                           </select></td>
                           <td><input aria-label={`Mark ${item.test_item} complete`} type="checkbox" checked={item.is_done} onChange={(event) => editChecklistItem(item.id, { is_done: event.target.checked })} /></td>
                           <td><textarea aria-label={`Remarks for ${item.test_item}`} rows={2} value={item.remarks} onChange={(event) => editChecklistItem(item.id, { remarks: event.target.value })} /></td>
-                          <td><button type="button" disabled={checklistSavingId === item.id} onClick={() => void saveChecklistItem(item)}>{checklistSavingId === item.id ? 'Saving...' : 'Save'}</button></td>
+                          <td className="daily-task-checklist-documents">
+                            <input
+                              aria-label={`Attach documents for ${item.test_item}`}
+                              type="file"
+                              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                              multiple
+                              disabled={checklistDocumentUploadingId === item.id}
+                              onChange={(event) => {
+                                const input = event.currentTarget;
+                                const files = Array.from(input.files || []);
+                                input.value = '';
+                                if (files.length) void uploadChecklistDocuments(item, files);
+                              }}
+                            />
+                            {checklistDocumentUploadingId === item.id ? <span>Uploading...</span> : null}
+                            {item.documents.length ? (
+                              <ul>
+                                {item.documents.map((document) => (
+                                  <li key={document.id}>
+                                    <button
+                                      type="button"
+                                      className="daily-task-document-name"
+                                      onClick={() => void openChecklistDocument(item, document.id)}
+                                    >{document.filename}</button>
+                                    <button
+                                      type="button"
+                                      className="daily-task-document-remove"
+                                      aria-label={`Remove ${document.filename}`}
+                                      disabled={checklistDocumentDeletingId === document.id}
+                                      onClick={() => void deleteChecklistDocument(item, document.id)}
+                                    >×</button>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </td>
+                          <td><textarea aria-label={`Process for ${item.test_item}`} rows={2} value={item.process} onChange={(event) => editChecklistItem(item.id, { process: event.target.value })} /></td>
+                          <td>
+                            <button
+                              type="button"
+                              className={checklistSavedId === item.id ? 'saved' : ''}
+                              aria-live="polite"
+                              disabled={checklistSavingId === item.id}
+                              onClick={() => void saveChecklistItem(item)}
+                            >
+                              {checklistSavingId === item.id ? 'Saving...' : checklistSavedId === item.id ? '✓ Saved' : 'Save'}
+                            </button>
+                          </td>
                         </tr>
                       ))}
-                      {!visibleChecklistItems.length ? <tr><td colSpan={5}>No checklist items in this worksheet.</td></tr> : null}
+                      {!visibleChecklistItems.length ? <tr><td colSpan={7}>No checklist items yet. Use + below to add the first row.</td></tr> : null}
                     </tbody>
+                    <tfoot>
+                      <tr><td colSpan={7}>
+                        <button type="button" className="daily-task-icon-add" aria-label={`Add checklist row to ${selectedSheet}`} title={`Add row to ${selectedSheet}`} onClick={() => openAddChecklistItem(selectedSheet)}>+</button>
+                      </td></tr>
+                    </tfoot>
                   </table>
                 </div>
+                {checklistAddForm ? (
+                  <div className="daily-task-form-backdrop" role="presentation">
+                    <section className="daily-task-checklist-add-form" role="dialog" aria-modal="true" aria-labelledby="daily-task-checklist-add-title">
+                      <header>
+                        <h3 id="daily-task-checklist-add-title">{checklistAddForm.kind === 'sheet' ? 'Add checklist column' : 'Add checklist row'}</h3>
+                        <button type="button" aria-label="Close form" onClick={() => setChecklistAddForm(null)}>×</button>
+                      </header>
+                      <form onSubmit={(event) => void saveChecklistAdd(event)}>
+                        {checklistAddForm.kind === 'sheet' ? (
+                          <label>Column name<input autoFocus required maxLength={100} value={checklistAddForm.sheetName} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, sheetName: event.target.value })} placeholder="e.g. IPMI-BMC" /></label>
+                        ) : (
+                          <>
+                            <label>Test item<input autoFocus required maxLength={250} value={checklistAddForm.testItem} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, testItem: event.target.value })} placeholder="Enter test item" /></label>
+                            <label>Description<textarea rows={3} maxLength={10000} value={checklistAddForm.description} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, description: event.target.value })} placeholder="Optional validation details" /></label>
+                          </>
+                        )}
+                        {checklistError ? <div className="ticket-auth-message error" role="alert">{checklistError}</div> : null}
+                        <footer><button type="button" disabled={savingChecklistAdd} onClick={() => setChecklistAddForm(null)}>Cancel</button><button type="submit" disabled={savingChecklistAdd}>{savingChecklistAdd ? 'Saving...' : 'Save'}</button></footer>
+                      </form>
+                    </section>
+                  </div>
+                ) : null}
                 <footer><button type="button" onClick={() => { setChecklist(null); setChecklistError(''); }}>Done</button></footer>
               </>
             ) : null}

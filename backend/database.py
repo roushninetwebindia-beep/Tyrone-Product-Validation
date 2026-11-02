@@ -120,3 +120,15 @@ def ensure_daily_task_checklist_column():
     if "checklist_workbook_id" not in column_names:
         with engine.begin() as conn:
             conn.exec_driver_sql("ALTER TABLE daily_tasks ADD COLUMN checklist_workbook_id INTEGER NULL")
+
+
+def ensure_daily_task_checklist_process_columns():
+    """Add process notes to existing shared and task-private checklist progress."""
+    tables = set(inspect(engine).get_table_names())
+    for table_name in ("daily_task_checklist_progress", "daily_task_custom_checklist_items"):
+        if table_name not in tables:
+            continue
+        column_names = {column["name"] for column in inspect(engine).get_columns(table_name)}
+        if "process" not in column_names:
+            with engine.begin() as conn:
+                conn.exec_driver_sql(f"ALTER TABLE {table_name} ADD COLUMN process TEXT NULL")

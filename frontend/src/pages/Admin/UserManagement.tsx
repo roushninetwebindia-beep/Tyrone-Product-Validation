@@ -28,6 +28,11 @@ const UserManagement: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [passwordResetUser, setPasswordResetUser] = useState<TicketingUser | null>(null);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [temporaryPassword, setTemporaryPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [passwordCopied, setPasswordCopied] = useState(false);
 
   const loadUsers = async () => {
     try {
@@ -120,6 +125,39 @@ const UserManagement: React.FC = () => {
     }
   };
 
+  const resetPassword = async () => {
+    if (!passwordResetUser) return;
+    setResettingPassword(true);
+    setResetError('');
+    setPasswordCopied(false);
+    try {
+      const result = await api.ticketingUsers.resetPassword(passwordResetUser.id);
+      setTemporaryPassword(result.temporary_password);
+    } catch (cause) {
+      setResetError(cause instanceof Error ? cause.message : 'Unable to reset the user password.');
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const closePasswordReset = () => {
+    if (resettingPassword) return;
+    setPasswordResetUser(null);
+    setTemporaryPassword('');
+    setResetError('');
+    setPasswordCopied(false);
+  };
+
+  const copyTemporaryPassword = async () => {
+    try {
+      await window.navigator.clipboard.writeText(temporaryPassword);
+      setPasswordCopied(true);
+      setResetError('');
+    } catch {
+      setResetError('Could not access the clipboard. Select and copy the temporary password manually.');
+    }
+  };
+
   return (
     <section className="ticket-users">
       <header className="ticket-users-header">
@@ -180,18 +218,16 @@ const UserManagement: React.FC = () => {
                     </span>
                   </td>
                   <td className="ticket-user-action-cell">
-                    <button
-                      type="button"
-                      className="ticket-user-action"
-                      onClick={() => openEditForm(user)}
-                    >Manage</button>
-                    <button
-                      type="button"
-                      className="ticket-user-action"
-                      onClick={() => void handleStatusChange(user)}
-                    >
-                      {user.is_active ? 'Deactivate' : 'Reactivate'}
-                    </button>
+                    <details className="ticket-user-actions-menu">
+                      <summary aria-label={`Actions for ${user.display_name}`} title="Actions">⋮</summary>
+                      <div className="ticket-user-actions-menu-panel">
+                        <button type="button" onClick={() => openEditForm(user)}>Manage</button>
+                        <button type="button" onClick={() => setPasswordResetUser(user)}>Reset password</button>
+                        <button type="button" onClick={() => void handleStatusChange(user)}>
+                          {user.is_active ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      </div>
+                    </details>
                   </td>
                 </tr>
               ))
@@ -292,6 +328,46 @@ const UserManagement: React.FC = () => {
                 </button>
               </footer>
             </form>
+          </section>
+        </div>
+      ) : null}
+
+      {passwordResetUser ? (
+        <div className="ticket-user-modal-backdrop" role="presentation">
+          <section className="ticket-user-modal ticket-user-reset-modal" role="dialog" aria-modal="true" aria-labelledby="ticket-user-reset-title">
+            <header className="ticket-user-modal-header">
+              <div>
+                <p className="ticket-users-eyebrow">ACCOUNT RECOVERY</p>
+                <h3 id="ticket-user-reset-title">Reset password</h3>
+              </div>
+              <button className="ticket-user-modal-close" type="button" aria-label="Close password reset" disabled={resettingPassword} onClick={closePasswordReset}>×</button>
+            </header>
+            <p className="ticket-user-reset-copy">
+              {temporaryPassword
+                ? `A temporary password was created for ${passwordResetUser.display_name}. Share it with the user privately.`
+                : `Create a temporary password for ${passwordResetUser.display_name} (${passwordResetUser.email}). Their existing sessions will be signed out.`}
+            </p>
+            {resetError ? <div className="ticket-users-message error" role="alert">{resetError}</div> : null}
+            {temporaryPassword ? (
+              <>
+                <label className="ticket-user-reset-password-label" htmlFor="ticket-user-temporary-password">Temporary password</label>
+                <div className="ticket-user-reset-password">
+                  <input id="ticket-user-temporary-password" type="text" readOnly value={temporaryPassword} onFocus={(event) => event.currentTarget.select()} />
+                  <button type="button" onClick={() => void copyTemporaryPassword()}>{passwordCopied ? 'Copied' : 'Copy'}</button>
+                </div>
+                <p className="ticket-user-reset-copy">This password is shown only in this dialog. Ask the user to change it after signing in.</p>
+                <footer className="ticket-user-form-actions">
+                  <button className="ticket-users-create" type="button" onClick={closePasswordReset}>Done</button>
+                </footer>
+              </>
+            ) : (
+              <footer className="ticket-user-form-actions">
+                <button className="ticket-user-cancel" type="button" disabled={resettingPassword} onClick={closePasswordReset}>Cancel</button>
+                <button className="ticket-users-create" type="button" disabled={resettingPassword} onClick={() => void resetPassword()}>
+                  {resettingPassword ? 'Generating...' : 'Generate temporary password'}
+                </button>
+              </footer>
+            )}
           </section>
         </div>
       ) : null}

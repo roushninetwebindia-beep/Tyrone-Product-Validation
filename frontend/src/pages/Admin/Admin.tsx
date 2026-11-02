@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, clearAdminToken, getAdminToken, getApiUrl } from './api';
 import UserManagement from './UserManagement';
 import AdminValidation from './AdminValidation';
+import CommandReference from '../Validation/CommandReference';
 //@ts-ignore
 import './Admin.css';
 
@@ -41,12 +42,14 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
   const [loginRole, setLoginRole] = useState<'admin' | 'user'>('admin');
   const [loginIdentifier, setLoginIdentifier] = useState('admin');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [activeProductId, setActiveProductId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('info');
-  const [activeAdminModule, setActiveAdminModule] = useState<'products' | 'users' | 'validation'>('products');
+  const [activeAdminModule, setActiveAdminModule] = useState<'products' | 'users' | 'validation' | 'commands'>('products');
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 900);
   const [activeCategory, setActiveCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -641,12 +644,13 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
     return true;
   };
 
-  const handleSelectModule = async (module: 'products' | 'users' | 'validation') => {
+  const handleSelectModule = async (module: 'products' | 'users' | 'validation' | 'commands') => {
     if (module === activeAdminModule && !activeProductId) return;
     const canLeave = await confirmBeforeLeavingEditor();
     if (!canLeave) return;
     setActiveProductId(null);
     setActiveAdminModule(module);
+    if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
   };
 
   const handleBackToProducts = async () => {
@@ -766,13 +770,13 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
               type="button"
               className={loginRole === 'admin' ? 'active' : ''}
               aria-pressed={loginRole === 'admin'}
-              onClick={() => { setLoginRole('admin'); setLoginIdentifier('admin'); setLoginError(''); }}
+              onClick={() => { setLoginRole('admin'); setLoginIdentifier('admin'); setLoginPassword(''); setLoginError(''); setShowLoginPassword(false); }}
             >Admin</button>
             <button
               type="button"
               className={loginRole === 'user' ? 'active' : ''}
               aria-pressed={loginRole === 'user'}
-              onClick={() => { setLoginRole('user'); setLoginIdentifier(''); setLoginError(''); }}
+              onClick={() => { setLoginRole('user'); setLoginIdentifier(''); setLoginPassword(''); setLoginError(''); setShowLoginPassword(false); }}
             >User</button>
           </div>
           <form className="admin-auth-form" onSubmit={handleLogin}>
@@ -789,14 +793,35 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
             </label>
             <label className="admin-auth-label">
               Password
-              <input
-                className="admin-auth-input"
-                type="password"
-                value={loginPassword}
-                onChange={(event) => setLoginPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-              />
+              <span className="admin-auth-password-wrap">
+                <input
+                  className="admin-auth-input"
+                  type={showLoginPassword ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(event) => setLoginPassword(event.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  className="admin-auth-password-toggle"
+                  type="button"
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showLoginPassword}
+                  onClick={() => setShowLoginPassword((visible) => !visible)}
+                >
+                  {showLoginPassword ? (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8" />
+                      <path d="M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 4.5 10 7-.4 1-1.3 2.3-2.6 3.5M6.2 6.2C3.9 7.7 2.5 9.8 2 12c1 2.5 4.8 7 10 7 1.4 0 2.6-.3 3.7-.8" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
+              </span>
             </label>
             {loginError ? <div className="admin-auth-error" role="alert">{loginError}</div> : null}
             <button className="admin-auth-submit" type="submit" disabled={loggingIn}>
@@ -824,6 +849,16 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
   return (
     <div className="admin-shell">
       <header className="admin-header">
+        <button
+          type="button"
+          className="admin-sidebar-toggle"
+          aria-label={sidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={sidebarOpen}
+          aria-controls="admin-navigation"
+          onClick={() => setSidebarOpen((open) => !open)}
+        >
+          <span></span><span></span><span></span>
+        </button>
         <div className="admin-header-brand">
           <div className="admin-logo-mark">TV</div>
           <h1>
@@ -832,14 +867,14 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
         </div>
         <div className="admin-header-right">
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div className="admin-status-dot" />
-            <span className="admin-status-text">Backend Connected</span>
+            {/* <div className="admin-status-dot" /> */}
+            {/* <span className="admin-status-text">Backend Connected</span> */}
           </div>
           <details className="admin-profile-menu">
             <summary className="admin-profile-trigger" aria-label="Open admin profile">
               <span className="admin-profile-avatar">{adminProfile?.username.slice(0, 1).toUpperCase() || 'A'}</span>
               <span>{adminProfile?.username || 'Admin'}</span>
-              <span className="admin-profile-chevron" aria-hidden="true">⌄</span>
+              <span className="admin-profile-chevron" aria-hidden="true"></span>
             </summary>
             <div className="admin-profile-panel">
               <p className="admin-profile-eyebrow">PROFILE</p>
@@ -854,8 +889,8 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
         </div>
       </header>
 
-      <div className="admin-body">
-        <aside className="admin-sidebar">
+      <div className={`admin-body ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
+        <aside className={`admin-sidebar ${sidebarOpen ? 'is-open' : 'is-closed'}`} id="admin-navigation" aria-hidden={!sidebarOpen}>
           <div className="sidebar-top">
             <div className="sidebar-title-text">Modules</div>
           </div>
@@ -882,6 +917,13 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
             >
               <span>Validation</span>
             </button>
+            <button
+              type="button"
+              className={`sidebar-module-btn ${activeAdminModule === 'commands' ? 'active' : ''}`}
+              onClick={() => handleSelectModule('commands')}
+            >
+              <span>Command Reference</span>
+            </button>
           </div>
         </aside>
 
@@ -890,6 +932,7 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
             <UserManagement />
           ) : null}
           {activeAdminModule === 'validation' ? <AdminValidation /> : null}
+          {activeAdminModule === 'commands' ? <CommandReference mode="admin" /> : null}
           {activeAdminModule === 'products' && !activeProductId ? (
             <section className="catalog-panel catalog-panel-full">
               <nav className="catalog-category-nav" aria-label="Filter products by category">
