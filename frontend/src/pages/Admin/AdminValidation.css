@@ -70,9 +70,27 @@
 .admin-validation-checklist-table td { min-width: 90px; padding: 9px; border-bottom: 1px solid var(--border); color: var(--text-hi); text-align: left; vertical-align: top; }
 .admin-validation-checklist-table th { position: sticky; top: 0; background: var(--bg-surface); color: var(--text-mid); }
 .admin-validation-checklist-table tfoot td { text-align: right; }
-.admin-validation-checklist-table th:first-child,
-.admin-validation-checklist-table td:first-child { min-width: 220px; }
-.admin-validation-checklist-table td:first-child p { margin-top: 4px; color: var(--text-mid); line-height: 1.45; }
+.admin-validation-checklist-table th:nth-child(2),
+.admin-validation-checklist-table td:nth-child(2) { min-width: 220px; }
+.admin-validation-checklist-table td:nth-child(2) p { margin-top: 4px; color: var(--text-mid); line-height: 1.45; }
+.admin-validation-download-table { min-width: 1080px; }
+.admin-validation-download-table input,
+.admin-validation-download-table textarea { width: 100%; min-width: 100px; padding: 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-surface); color: var(--text-hi); font: inherit; }
+.admin-validation-download-table textarea { min-width: 160px; resize: vertical; }
+.admin-validation-download-table td.admin-validation-download-file { min-width: 190px; }
+.admin-validation-download-file input { font-size: 9px; }
+.admin-validation-download-file span { display: block; margin-top: 5px; color: var(--text-mid); overflow-wrap: anywhere; }
+.admin-validation-download-table td.admin-validation-download-actions { min-width: 230px; }
+.admin-validation-download-add { min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-surface); color: var(--blue); font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.admin-validation-download-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.admin-validation-download-actions button { min-height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-surface); color: var(--text-hi); font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.admin-validation-download-actions button.delete { min-width: 28px; color: var(--red); }
+.admin-validation-download-actions button:disabled { cursor: wait; opacity: .55; }
+.admin-validation-checklist-result { display: inline-block; padding: 4px 7px; border: 1px solid transparent; border-radius: 4px; font-weight: 700; white-space: nowrap; }
+.admin-validation-checklist-result--pending { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.admin-validation-checklist-result--completed { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.admin-validation-checklist-result--work-in-progress { border-color: #fde68a; background: #fefce8; color: #a16207; }
+.admin-validation-checklist-result--escalated { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
 .admin-validation-checklist-documents { min-width: 180px; }
 .admin-validation-checklist-documents button { display: block; padding: 3px 0; border: 0; background: transparent; color: var(--blue); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .admin-validation-checklist-documents button:hover { text-decoration: underline; }

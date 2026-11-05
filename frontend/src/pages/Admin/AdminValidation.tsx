@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { getAdminToken } from './api';
 import {
+  DAILY_TASK_CHECKLIST_RESULTS,
   adminDailyTasksApi,
   type DailyTaskChecklist,
   type DailyTask,
   type DailyTaskDraft,
+  type DailyTaskDownload,
   type DailyTaskStatus,
   type DailyTaskWorkbookInfo,
 } from '../Validation/dailyTasksApi';
@@ -13,12 +15,14 @@ import './AdminValidation.css';
 
 type AdminTaskDraft = DailyTaskDraft & { user_id: number };
 type ChecklistAddForm = {
-  kind: 'sheet' | 'item';
-  sheetName: string;
+  sheetName: 'Master Checklist';
   testItem: string;
   description: string;
 };
 type TaskActionsMenu = { taskId: number; top: number; left: number };
+const normalizedChecklistResult = (result: string) =>
+  DAILY_TASK_CHECKLIST_RESULTS.includes(result as typeof DAILY_TASK_CHECKLIST_RESULTS[number]) ? result : 'Pending';
+const checklistResultClass = (result: string) => normalizedChecklistResult(result).toLowerCase().replace(/\s+/g, '-');
 
 const newTaskDraft = (userId = 0): AdminTaskDraft => {
   const now = new Date();
@@ -40,6 +44,10 @@ const AdminValidation: React.FC = () => {
   const [uploadingWorkbook, setUploadingWorkbook] = useState(false);
   const [taskChecklist, setTaskChecklist] = useState<DailyTaskChecklist | null>(null);
   const [checklistSheet, setChecklistSheet] = useState('');
+  const [downloadFiles, setDownloadFiles] = useState<Record<number, File | null>>({});
+  const [downloadUploadingId, setDownloadUploadingId] = useState<number | null>(null);
+  const [downloadSavingId, setDownloadSavingId] = useState<number | null>(null);
+  const [downloadDeletingId, setDownloadDeletingId] = useState<number | null>(null);
   const [checklistAddForm, setChecklistAddForm] = useState<ChecklistAddForm | null>(null);
   const [savingChecklistAdd, setSavingChecklistAdd] = useState(false);
   const [search, setSearch] = useState('');
@@ -267,7 +275,8 @@ const AdminValidation: React.FC = () => {
     try {
       const result = await adminDailyTasksApi.checklist(token, task.id);
       setTaskChecklist(result);
-      setChecklistSheet(result.sheets[0] || '');
+      setChecklistSheet('Master Checklist');
+      setDownloadFiles({});
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load checklist progress.');
     }
@@ -303,14 +312,140 @@ const AdminValidation: React.FC = () => {
     }
   };
 
-  const openAddChecklistSheet = () => {
+  const openAddChecklistItem = () => {
     setError('');
-    setChecklistAddForm({ kind: 'sheet', sheetName: '', testItem: '', description: '' });
+    setChecklistAddForm({ sheetName: 'Master Checklist', testItem: '', description: '' });
   };
 
-  const openAddChecklistItem = (sheetName: string) => {
+  const updateDownloadDraft = (downloadId: number, updates: Partial<DailyTaskDownload>) => {
+    setTaskChecklist((current) => current ? {
+      ...current,
+      downloads: current.downloads.map((download) =>
+        download.id === downloadId ? { ...download, ...updates } : download
+      ),
+    } : current);
+  };
+
+  const addTaskDownload = async () => {
+    const token = getAdminToken();
+    if (!token || !taskChecklist) {
+      setError('Admin session expired. Sign in again to manage downloads.');
+      return;
+    }
     setError('');
-    setChecklistAddForm({ kind: 'item', sheetName, testItem: '', description: '' });
+    try {
+      const { download } = await adminDailyTasksApi.createTaskDownload(token, taskChecklist.task.id, {
+        section: '',
+        title: '',
+        description: '',
+        version: '',
+      });
+      setTaskChecklist((current) => current ? { ...current, downloads: [...current.downloads, download] } : current);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to add a download.');
+    }
+  };
+
+  const saveTaskDownload = async (download: DailyTaskDownload) => {
+    const token = getAdminToken();
+    if (!token || !taskChecklist) {
+      setError('Admin session expired. Sign in again to manage downloads.');
+      return;
+    }
+    setDownloadSavingId(download.id);
+    setError('');
+    try {
+      const saved = await adminDailyTasksApi.updateTaskDownload(token, taskChecklist.task.id, download.id, {
+        section: download.section,
+        title: download.title,
+        description: download.description,
+        version: download.version,
+      });
+      updateDownloadDraft(download.id, saved.download);
+      setNotice('Download details saved.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save download details.');
+    } finally {
+      setDownloadSavingId(null);
+    }
+  };
+
+  const uploadTaskDownload = async (download: DailyTaskDownload) => {
+    const token = getAdminToken();
+    const file = downloadFiles[download.id];
+    if (!token || !taskChecklist) {
+      setError('Admin session expired. Sign in again to manage downloads.');
+      return;
+    }
+    if (!download.section.trim() || !download.title.trim()) {
+      setError('Enter a section and title before uploading a file.');
+      return;
+    }
+    if (!file) {
+      setError('Choose a file to upload.');
+      return;
+    }
+    setDownloadUploadingId(download.id);
+    setError('');
+    try {
+      const saved = await adminDailyTasksApi.updateTaskDownload(token, taskChecklist.task.id, download.id, {
+        section: download.section,
+        title: download.title,
+        description: download.description,
+        version: download.version,
+      });
+      updateDownloadDraft(download.id, saved.download);
+      const uploaded = await adminDailyTasksApi.uploadTaskDownload(token, taskChecklist.task.id, download.id, file);
+      updateDownloadDraft(download.id, { ...saved.download, ...uploaded });
+      setDownloadFiles((current) => ({ ...current, [download.id]: null }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to upload the download file.');
+    } finally {
+      setDownloadUploadingId(null);
+    }
+  };
+
+  const openTaskDownload = async (download: DailyTaskDownload) => {
+    const token = getAdminToken();
+    if (!token || !taskChecklist) {
+      setError('Admin session expired. Sign in again to download files.');
+      return;
+    }
+    setError('');
+    try {
+      const file = await adminDailyTasksApi.openTaskDownload(token, taskChecklist.task.id, download.id);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = download.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to download the file.');
+    }
+  };
+
+  const deleteTaskDownload = async (downloadId: number) => {
+    const token = getAdminToken();
+    if (!token || !taskChecklist) {
+      setError('Admin session expired. Sign in again to manage downloads.');
+      return;
+    }
+    setDownloadDeletingId(downloadId);
+    setError('');
+    try {
+      await adminDailyTasksApi.deleteTaskDownload(token, taskChecklist.task.id, downloadId);
+      setTaskChecklist((current) => current ? {
+        ...current,
+        downloads: current.downloads.filter((download) => download.id !== downloadId),
+      } : current);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to delete the download.');
+    } finally {
+      setDownloadDeletingId(null);
+    }
   };
 
   const saveChecklistAdd = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -323,24 +458,15 @@ const AdminValidation: React.FC = () => {
     setSavingChecklistAdd(true);
     setError('');
     try {
-      if (checklistAddForm.kind === 'sheet') {
-        const added = await adminDailyTasksApi.addChecklistSheet(
-          token, taskChecklist.task.id, checklistAddForm.sheetName.trim()
-        );
-        setTaskChecklist((current) => current ? { ...current, sheets: [...current.sheets, added.sheet_name] } : current);
-        setChecklistSheet(added.sheet_name);
-        setNotice(`Checklist column added: ${added.sheet_name}`);
-      } else {
-        const added = await adminDailyTasksApi.addChecklistItem(token, taskChecklist.task.id, {
-          sheet_name: checklistAddForm.sheetName,
-          category: '',
-          subcategory: '',
-          test_item: checklistAddForm.testItem.trim(),
-          description: checklistAddForm.description.trim(),
-        });
-        setTaskChecklist((current) => current ? { ...current, items: [...current.items, added.item] } : current);
-        setNotice('Checklist row added to the shared checklist.');
-      }
+      const added = await adminDailyTasksApi.addChecklistItem(token, taskChecklist.task.id, {
+        sheet_name: checklistAddForm.sheetName,
+        category: '',
+        subcategory: '',
+        test_item: checklistAddForm.testItem.trim(),
+        description: checklistAddForm.description.trim(),
+      });
+      setTaskChecklist((current) => current ? { ...current, items: [...current.items, added.item] } : current);
+      setNotice('Checklist row added to the master checklist.');
       setChecklistAddForm(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to update the checklist.');
@@ -349,8 +475,7 @@ const AdminValidation: React.FC = () => {
     }
   };
 
-  const checklistSheets = taskChecklist ? [...new Set([...taskChecklist.sheets, ...taskChecklist.items.map((item) => item.sheet_name)])] : [];
-  const hasIoPciSheet = checklistSheets.some((sheet) => sheet.toLowerCase() === 'io-pci');
+  const checklistSheets = ['Master Checklist', 'Downloads'];
 
   const checklistView = taskChecklist ? (() => {
     const sheetItems = taskChecklist.items.filter((item) => item.sheet_name === checklistSheet);
@@ -367,27 +492,51 @@ const AdminValidation: React.FC = () => {
         </header>
         <nav className="admin-validation-sheet-tabs" aria-label="Checklist worksheets">
           {checklistSheets.map((sheet) => (
-            <React.Fragment key={sheet}>
-              <button type="button" className={checklistSheet === sheet ? 'active' : ''} onClick={() => setChecklistSheet(sheet)}>
-                {sheet}
-              </button>
-              {sheet.toLowerCase() === 'io-pci' ? (
-                <button type="button" className="admin-validation-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button>
-              ) : null}
-            </React.Fragment>
+            <button type="button" key={sheet} className={checklistSheet === sheet ? 'active' : ''} onClick={() => setChecklistSheet(sheet)}>
+              {sheet}
+            </button>
           ))}
-          {!hasIoPciSheet ? <button type="button" className="admin-validation-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button> : null}
         </nav>
         {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
         {notice ? <div className="admin-validation-message success" role="status">{notice}</div> : null}
         <div className="admin-validation-checklist-wrap">
+          {checklistSheet === 'Downloads' ? (
+            <table className="admin-validation-checklist-table admin-validation-download-table">
+              <thead><tr><th>Section</th><th>Title</th><th>Description</th><th>Version</th><th>Date</th><th>Size</th><th>File</th><th>Actions</th></tr></thead>
+              <tbody>
+                {taskChecklist.downloads.length ? taskChecklist.downloads.map((download) => (
+                  <tr key={download.id}>
+                    <td><input aria-label="Download section" maxLength={100} value={download.section} onChange={(event) => updateDownloadDraft(download.id, { section: event.target.value })} /></td>
+                    <td><input aria-label="Download title" maxLength={200} value={download.title} onChange={(event) => updateDownloadDraft(download.id, { title: event.target.value })} /></td>
+                    <td><textarea aria-label="Download description" maxLength={10000} rows={2} value={download.description} onChange={(event) => updateDownloadDraft(download.id, { description: event.target.value })} /></td>
+                    <td><input aria-label="Download version" maxLength={50} value={download.version} onChange={(event) => updateDownloadDraft(download.id, { version: event.target.value })} /></td>
+                    <td>{download.release_date || '—'}</td>
+                    <td>{download.size || '—'}</td>
+                    <td className="admin-validation-download-file">
+                      <input aria-label="Choose download file" type="file" onChange={(event) => setDownloadFiles((current) => ({ ...current, [download.id]: event.target.files?.[0] || null }))} />
+                      {download.filename ? <span>{download.filename}</span> : <span>No file uploaded</span>}
+                    </td>
+                    <td className="admin-validation-download-actions">
+                      <button type="button" disabled={downloadSavingId === download.id} onClick={() => void saveTaskDownload(download)}>{downloadSavingId === download.id ? 'Saving...' : 'Save'}</button>
+                      <button type="button" disabled={downloadUploadingId === download.id || !downloadFiles[download.id]} onClick={() => void uploadTaskDownload(download)}>{downloadUploadingId === download.id ? 'Uploading...' : 'Upload'}</button>
+                      {download.filename ? <button type="button" onClick={() => void openTaskDownload(download)}>Download</button> : null}
+                      <button type="button" className="delete" disabled={downloadDeletingId === download.id} onClick={() => void deleteTaskDownload(download.id)}>{downloadDeletingId === download.id ? 'Deleting...' : '×'}</button>
+                    </td>
+                  </tr>
+                )) : <tr><td colSpan={8} className="admin-validation-empty">No downloads have been added to this task.</td></tr>}
+              </tbody>
+              <tfoot><tr><td colSpan={8}><button type="button" className="admin-validation-download-add" onClick={() => void addTaskDownload()}>+ Add Download</button></td></tr></tfoot>
+            </table>
+          ) : (
           <table className="admin-validation-checklist-table">
-            <thead><tr><th>Test item</th><th>Result</th><th>Done</th><th>Remarks</th><th>Documents</th><th>Process</th><th>Last updated</th></tr></thead>
+            <thead><tr><th>Validation ID</th><th>Test item</th><th>Result</th><th>Remarks</th><th>Documents</th><th>Last updated</th></tr></thead>
             <tbody>
               {sheetItems.length ? sheetItems.map((item) => (
                 <tr key={item.id}>
+                  <td>{item.id}</td>
                   <td><strong>{item.test_item}</strong>{item.description ? <p>{item.description}</p> : null}</td>
-                  <td>{item.result}</td><td>{item.is_done ? 'Yes' : 'No'}</td><td>{item.remarks || '—'}</td>
+                  <td><span className={`admin-validation-checklist-result admin-validation-checklist-result--${checklistResultClass(item.result)}`}>{normalizedChecklistResult(item.result)}</span></td>
+                  <td>{item.remarks || '—'}</td>
                   <td className="admin-validation-checklist-documents">
                     {item.documents.length ? item.documents.map((document) => (
                       <button
@@ -397,36 +546,30 @@ const AdminValidation: React.FC = () => {
                       >{document.filename}</button>
                     )) : '—'}
                   </td>
-                  <td>{item.process || '—'}</td>
                   <td>{item.updated_at ? new Date(item.updated_at).toLocaleString() : '—'}</td>
                 </tr>
               )) : (
-                <tr><td colSpan={7} className="admin-validation-empty">No checklist items yet. Use + below to add the first row.</td></tr>
+                <tr><td colSpan={6} className="admin-validation-empty">No checklist items yet. Use + below to add the first row.</td></tr>
               )}
             </tbody>
             <tfoot>
-              <tr><td colSpan={7}>
-                <button type="button" className="admin-validation-icon-add" aria-label={`Add checklist row to ${checklistSheet}`} title={`Add row to ${checklistSheet}`} onClick={() => openAddChecklistItem(checklistSheet)}>+</button>
+              <tr><td colSpan={6}>
+                <button type="button" className="admin-validation-icon-add" aria-label="Add checklist row" title="Add checklist row" onClick={openAddChecklistItem}>+</button>
               </td></tr>
             </tfoot>
           </table>
+          )}
         </div>
         {checklistAddForm ? (
           <div className="admin-validation-form-backdrop" role="presentation">
             <section className="admin-validation-add-form" role="dialog" aria-modal="true" aria-labelledby="admin-checklist-add-title">
               <header>
-                <h3 id="admin-checklist-add-title">{checklistAddForm.kind === 'sheet' ? 'Add checklist column' : 'Add checklist row'}</h3>
+                <h3 id="admin-checklist-add-title">Add checklist row</h3>
                 <button type="button" aria-label="Close form" onClick={() => setChecklistAddForm(null)}>×</button>
               </header>
               <form onSubmit={(event) => void saveChecklistAdd(event)}>
-                {checklistAddForm.kind === 'sheet' ? (
-                  <label>Column name<input autoFocus required maxLength={100} value={checklistAddForm.sheetName} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, sheetName: event.target.value })} placeholder="e.g. IPMI-BMC" /></label>
-                ) : (
-                  <>
-                    <label>Test item<input autoFocus required maxLength={250} value={checklistAddForm.testItem} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, testItem: event.target.value })} placeholder="Enter test item" /></label>
-                    <label>Description<textarea rows={3} maxLength={10000} value={checklistAddForm.description} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, description: event.target.value })} placeholder="Optional validation details" /></label>
-                  </>
-                )}
+                <label>Test item<input autoFocus required maxLength={250} value={checklistAddForm.testItem} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, testItem: event.target.value })} placeholder="Enter test item" /></label>
+                <label>Description<textarea rows={3} maxLength={10000} value={checklistAddForm.description} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, description: event.target.value })} placeholder="Optional validation details" /></label>
                 {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
                 <footer><button type="button" disabled={savingChecklistAdd} onClick={() => setChecklistAddForm(null)}>Cancel</button><button type="submit" disabled={savingChecklistAdd}>{savingChecklistAdd ? 'Saving...' : 'Save'}</button></footer>
               </form>

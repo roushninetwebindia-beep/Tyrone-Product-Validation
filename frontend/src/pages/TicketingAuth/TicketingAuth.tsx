@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getApiUrl } from '../../config';
 import CommandReference from '../Validation/CommandReference';
 import {
+  DAILY_TASK_CHECKLIST_RESULTS,
   TICKETING_TOKEN_KEY,
   userDailyTasksApi,
   type DailyTask,
   type DailyTaskChecklist,
   type DailyTaskChecklistItem,
+  type DailyTaskDownload,
   type DailyTaskDraft,
   type DailyTaskStatus,
 } from '../Validation/dailyTasksApi';
@@ -16,8 +18,7 @@ import './TicketingAuth.css';
 type TicketingIdentity = { id: number; display_name: string; email: string; role: 'engineer' | 'ticket_admin' };
 type AuthMode = 'forgot' | 'reset';
 type ChecklistAddForm = {
-  kind: 'sheet' | 'item';
-  sheetName: string;
+  sheetName: 'Master Checklist';
   testItem: string;
   description: string;
 };
@@ -372,7 +373,7 @@ export const TicketingPortalPage: React.FC = () => {
     try {
       const result = await userDailyTasksApi.checklist(token, task.id);
       setChecklist(result);
-      setSelectedSheet(result.sheets[0] || '');
+      setSelectedSheet('Master Checklist');
     } catch (cause) {
       setChecklistError(cause instanceof Error ? cause.message : 'Unable to open the checklist.');
     } finally {
@@ -396,10 +397,8 @@ export const TicketingPortalPage: React.FC = () => {
     setChecklistError('');
     try {
       const saved = await userDailyTasksApi.updateChecklistItem(token, checklist.task.id, item.id, {
-        is_done: item.is_done,
         result: item.result,
         remarks: item.remarks,
-        process: item.process,
       });
       setChecklist((current) => current ? {
         ...current,
@@ -465,6 +464,25 @@ export const TicketingPortalPage: React.FC = () => {
     }
   };
 
+  const downloadTaskFile = async (download: DailyTaskDownload) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token || !checklist) return navigate('/login', { replace: true });
+    setChecklistError('');
+    try {
+      const file = await userDailyTasksApi.openTaskDownload(token, checklist.task.id, download.id);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = download.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setChecklistError(cause instanceof Error ? cause.message : 'Unable to download the file.');
+    }
+  };
+
   const deleteChecklistDocument = async (item: DailyTaskChecklistItem, documentId: number) => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token || !checklist) return navigate('/login', { replace: true });
@@ -487,14 +505,9 @@ export const TicketingPortalPage: React.FC = () => {
     }
   };
 
-  const openAddChecklistSheet = () => {
+  const openAddChecklistItem = () => {
     setChecklistError('');
-    setChecklistAddForm({ kind: 'sheet', sheetName: '', testItem: '', description: '' });
-  };
-
-  const openAddChecklistItem = (sheetName: string) => {
-    setChecklistError('');
-    setChecklistAddForm({ kind: 'item', sheetName, testItem: '', description: '' });
+    setChecklistAddForm({ sheetName: 'Master Checklist', testItem: '', description: '' });
   };
 
   const saveChecklistAdd = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -504,22 +517,14 @@ export const TicketingPortalPage: React.FC = () => {
     setSavingChecklistAdd(true);
     setChecklistError('');
     try {
-      if (checklistAddForm.kind === 'sheet') {
-        const added = await userDailyTasksApi.addChecklistSheet(
-          token, checklist.task.id, checklistAddForm.sheetName.trim()
-        );
-        setChecklist((current) => current ? { ...current, sheets: [...current.sheets, added.sheet_name] } : current);
-        setSelectedSheet(added.sheet_name);
-      } else {
-        const added = await userDailyTasksApi.addChecklistItem(token, checklist.task.id, {
-          sheet_name: checklistAddForm.sheetName,
-          category: '',
-          subcategory: '',
-          test_item: checklistAddForm.testItem.trim(),
-          description: checklistAddForm.description.trim(),
-        });
-        setChecklist((current) => current ? { ...current, items: [...current.items, added.item] } : current);
-      }
+      const added = await userDailyTasksApi.addChecklistItem(token, checklist.task.id, {
+        sheet_name: checklistAddForm.sheetName,
+        category: '',
+        subcategory: '',
+        test_item: checklistAddForm.testItem.trim(),
+        description: checklistAddForm.description.trim(),
+      });
+      setChecklist((current) => current ? { ...current, items: [...current.items, added.item] } : current);
       setChecklistAddForm(null);
     } catch (cause) {
       setChecklistError(cause instanceof Error ? cause.message : 'Unable to update the checklist.');
@@ -538,8 +543,7 @@ export const TicketingPortalPage: React.FC = () => {
   });
   const inProgressCount = tasks.filter((task) => task.status === 'in_progress').length;
   const closedCount = tasks.length - inProgressCount;
-  const sheetNames = checklist ? [...new Set([...checklist.sheets, ...checklist.items.map((item) => item.sheet_name)])] : [];
-  const hasIoPciSheet = sheetNames.some((sheetName) => sheetName.toLowerCase() === 'io-pci');
+  const sheetNames = ['Master Checklist', 'Downloads'];
   const visibleChecklistItems = checklist?.items.filter((item) => item.sheet_name === selectedSheet) || [];
 
   if (loading || !identity) {
@@ -730,32 +734,55 @@ export const TicketingPortalPage: React.FC = () => {
                 </div>
                 <nav className="daily-task-sheet-tabs" aria-label="Checklist worksheets">
                   {sheetNames.map((sheetName) => (
-                    <React.Fragment key={sheetName}>
-                      <button type="button" className={selectedSheet === sheetName ? 'active' : ''} onClick={() => setSelectedSheet(sheetName)}>
-                        {sheetName}
-                      </button>
-                      {sheetName.toLowerCase() === 'io-pci' ? (
-                        <button type="button" className="daily-task-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button>
-                      ) : null}
-                    </React.Fragment>
+                    <button type="button" key={sheetName} className={selectedSheet === sheetName ? 'active' : ''} onClick={() => setSelectedSheet(sheetName)}>
+                      {sheetName}
+                    </button>
                   ))}
-                  {!hasIoPciSheet ? <button type="button" className="daily-task-icon-add" aria-label="Add checklist column" title="Add checklist column" onClick={openAddChecklistSheet}>+</button> : null}
                 </nav>
+                {selectedSheet === 'Downloads' ? (
+                  <div className="daily-task-checklist-table-wrap">
+                    <table className="daily-task-checklist-table daily-task-download-table">
+                      <thead><tr><th>Section</th><th>Title</th><th>Description</th><th>Version</th><th>Date</th><th>Size</th><th>File</th></tr></thead>
+                      <tbody>
+                        {checklist.downloads.filter((download) => download.filename).map((download) => (
+                          <tr key={download.id}>
+                            <td>{download.section}</td>
+                            <td><strong>{download.title}</strong></td>
+                            <td>{download.description || '—'}</td>
+                            <td>{download.version || '—'}</td>
+                            <td>{download.release_date || '—'}</td>
+                            <td>{download.size || '—'}</td>
+                            <td><button type="button" onClick={() => void downloadTaskFile(download)}>{download.filename}</button></td>
+                          </tr>
+                        ))}
+                        {!checklist.downloads.some((download) => download.filename) ? <tr><td colSpan={7}>No downloads are available for this task.</td></tr> : null}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
                 <div className="daily-task-checklist-table-wrap">
                   <table className="daily-task-checklist-table">
-                    <thead><tr><th>Test item</th><th>Result</th><th>Done</th><th>Remarks</th><th>Documents</th><th>Process</th><th>Save</th></tr></thead>
+                    <thead><tr><th>Validation ID</th><th>Test item</th><th>Result</th><th>Remarks</th><th>Documents</th><th>Save</th></tr></thead>
                     <tbody>
                       {visibleChecklistItems.map((item) => (
                         <tr key={item.id}>
+                          <td>{item.id}</td>
                           <td>
                             <strong>{item.test_item}</strong>
                             {item.category || item.subcategory ? <span>{[item.category, item.subcategory].filter(Boolean).join(' · ')}</span> : null}
                             {item.description ? <p>{item.description}</p> : null}
                           </td>
-                          <td><select aria-label={`Result for ${item.test_item}`} value={item.result} onChange={(event) => editChecklistItem(item.id, { result: event.target.value as DailyTaskChecklistItem['result'] })}>
-                            <option>Pending</option><option>Pass</option><option>Fail</option>
+                          <td><select
+                            aria-label={`Result for ${item.test_item}`}
+                            className={`daily-task-checklist-result daily-task-checklist-result--${item.result.toLowerCase().replace(/\s+/g, '-')}`}
+                            value={item.result}
+                            onChange={(event) => {
+                              const result = event.target.value as DailyTaskChecklistItem['result'];
+                              editChecklistItem(item.id, { result, is_done: result === 'Completed' });
+                            }}
+                          >
+                            {DAILY_TASK_CHECKLIST_RESULTS.map((result) => <option key={result} value={result}>{result}</option>)}
                           </select></td>
-                          <td><input aria-label={`Mark ${item.test_item} complete`} type="checkbox" checked={item.is_done} onChange={(event) => editChecklistItem(item.id, { is_done: event.target.checked })} /></td>
                           <td><textarea aria-label={`Remarks for ${item.test_item}`} rows={2} value={item.remarks} onChange={(event) => editChecklistItem(item.id, { remarks: event.target.value })} /></td>
                           <td className="daily-task-checklist-documents">
                             <input
@@ -793,7 +820,6 @@ export const TicketingPortalPage: React.FC = () => {
                               </ul>
                             ) : null}
                           </td>
-                          <td><textarea aria-label={`Process for ${item.test_item}`} rows={2} value={item.process} onChange={(event) => editChecklistItem(item.id, { process: event.target.value })} /></td>
                           <td>
                             <button
                               type="button"
@@ -807,31 +833,26 @@ export const TicketingPortalPage: React.FC = () => {
                           </td>
                         </tr>
                       ))}
-                      {!visibleChecklistItems.length ? <tr><td colSpan={7}>No checklist items yet. Use + below to add the first row.</td></tr> : null}
+                      {!visibleChecklistItems.length ? <tr><td colSpan={6}>No checklist items yet. Use + below to add the first row.</td></tr> : null}
                     </tbody>
                     <tfoot>
-                      <tr><td colSpan={7}>
-                        <button type="button" className="daily-task-icon-add" aria-label={`Add checklist row to ${selectedSheet}`} title={`Add row to ${selectedSheet}`} onClick={() => openAddChecklistItem(selectedSheet)}>+</button>
+                      <tr><td colSpan={6}>
+                        <button type="button" className="daily-task-icon-add" aria-label="Add checklist row" title="Add checklist row" onClick={openAddChecklistItem}>+</button>
                       </td></tr>
                     </tfoot>
                   </table>
                 </div>
+                )}
                 {checklistAddForm ? (
                   <div className="daily-task-form-backdrop" role="presentation">
                     <section className="daily-task-checklist-add-form" role="dialog" aria-modal="true" aria-labelledby="daily-task-checklist-add-title">
                       <header>
-                        <h3 id="daily-task-checklist-add-title">{checklistAddForm.kind === 'sheet' ? 'Add checklist column' : 'Add checklist row'}</h3>
+                        <h3 id="daily-task-checklist-add-title">Add checklist row</h3>
                         <button type="button" aria-label="Close form" onClick={() => setChecklistAddForm(null)}>×</button>
                       </header>
                       <form onSubmit={(event) => void saveChecklistAdd(event)}>
-                        {checklistAddForm.kind === 'sheet' ? (
-                          <label>Column name<input autoFocus required maxLength={100} value={checklistAddForm.sheetName} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, sheetName: event.target.value })} placeholder="e.g. IPMI-BMC" /></label>
-                        ) : (
-                          <>
-                            <label>Test item<input autoFocus required maxLength={250} value={checklistAddForm.testItem} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, testItem: event.target.value })} placeholder="Enter test item" /></label>
-                            <label>Description<textarea rows={3} maxLength={10000} value={checklistAddForm.description} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, description: event.target.value })} placeholder="Optional validation details" /></label>
-                          </>
-                        )}
+                        <label>Test item<input autoFocus required maxLength={250} value={checklistAddForm.testItem} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, testItem: event.target.value })} placeholder="Enter test item" /></label>
+                        <label>Description<textarea rows={3} maxLength={10000} value={checklistAddForm.description} onChange={(event) => setChecklistAddForm({ ...checklistAddForm, description: event.target.value })} placeholder="Optional validation details" /></label>
                         {checklistError ? <div className="ticket-auth-message error" role="alert">{checklistError}</div> : null}
                         <footer><button type="button" disabled={savingChecklistAdd} onClick={() => setChecklistAddForm(null)}>Cancel</button><button type="submit" disabled={savingChecklistAdd}>{savingChecklistAdd ? 'Saving...' : 'Save'}</button></footer>
                       </form>

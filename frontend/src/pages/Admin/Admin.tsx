@@ -922,7 +922,7 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
               className={`sidebar-module-btn ${activeAdminModule === 'commands' ? 'active' : ''}`}
               onClick={() => handleSelectModule('commands')}
             >
-              <span>Command Reference</span>
+              <span>Command Reference</span> 
             </button>
           </div>
         </aside>

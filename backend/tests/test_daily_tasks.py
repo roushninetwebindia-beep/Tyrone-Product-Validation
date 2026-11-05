@@ -9,12 +9,13 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi import UploadFile
 from openpyxl import Workbook, load_workbook
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base
-from models import DailyTask, DailyTaskCustomChecklistItem, DailyTaskWorkbook, TicketingUser
+from models import DailyTask, DailyTaskDownload, DailyTaskWorkbook, TicketingUser
 from routers.daily_tasks import (
     AdminDailyTaskCreate,
     ChecklistProgressUpdate,
@@ -22,15 +23,16 @@ from routers.daily_tasks import (
     ChecklistSheetCreate,
     DailyTaskCreate,
     DailyTaskUpdate,
+    TaskDownloadCreate,
     admin_create_daily_task,
     admin_delete_daily_task,
     get_task_checklist_for_admin,
     get_my_task_checklist,
     get_my_checklist_document,
     get_checklist_document_for_admin,
+    get_my_task_download,
     add_my_task_checklist_item,
     add_my_task_checklist_sheet,
-    add_shared_task_checklist_item,
     add_shared_task_checklist_sheet,
     update_my_task_checklist_item,
     upload_my_checklist_document,
@@ -38,9 +40,12 @@ from routers.daily_tasks import (
     upload_shared_daily_task_checklist,
     export_daily_tasks,
     create_my_daily_task,
+    create_task_download,
+    delete_task_download,
     list_daily_tasks_for_admin,
     list_my_daily_tasks,
     update_my_daily_task,
+    upload_task_download,
 )
 
 
@@ -74,6 +79,15 @@ class DailyTaskApiTests(unittest.TestCase):
         self.db.commit()
         self.db.refresh(self.user)
         self.db.refresh(self.other_user)
+
+    def test_checklist_result_accepts_only_current_statuses(self):
+        for result in ("Pending", "Completed", "Work in Progress", "Escalated"):
+            with self.subTest(result=result):
+                self.assertEqual(ChecklistProgressUpdate(result=result).result, result)
+        for result in ("Pass", "Fail"):
+            with self.subTest(result=result):
+                with self.assertRaises(ValidationError):
+                    ChecklistProgressUpdate(result=result)
 
     def test_user_creates_and_updates_only_their_own_daily_task(self):
         created = create_my_daily_task(
@@ -162,8 +176,7 @@ class DailyTaskApiTests(unittest.TestCase):
         first_update = update_my_task_checklist_item(
             created["id"], first_id,
             ChecklistProgressUpdate(
-                is_done=True,
-                result="Pass",
+                result="Completed",
                 remarks="Connection is stable",
                 process="Ran the network diagnostic",
             ),
@@ -174,7 +187,7 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(first_update["item"]["process"], "Ran the network diagnostic")
         second_update = update_my_task_checklist_item(
             created["id"], second_id,
-            ChecklistProgressUpdate(is_done=True, result="Pass", remarks=""),
+            ChecklistProgressUpdate(result="Completed", remarks=""),
             self.user.id, self.db,
         )
         self.assertEqual(second_update["task"]["status"], "in_progress")
@@ -195,11 +208,14 @@ class DailyTaskApiTests(unittest.TestCase):
             get_my_task_checklist(created["id"], self.other_user.id, self.db)
         self.assertEqual(error.exception.status_code, 404)
 
-    def test_checklist_columns_and_rows_are_shared_or_task_private_as_intended(self):
+    def test_checklist_only_exposes_master_checklist_and_downloads(self):
         source = Workbook()
         source.active.title = "Master Checklist"
         source.active.append(["Category", "Subcategory", "Test Item", "Description"])
         source.active.append(["System", "Basics", "Verify system", "Check basic system behavior"])
+        extra_sheet = source.create_sheet("IPMI-BMC")
+        extra_sheet.append(["Category", "Subcategory", "Test Item", "Description"])
+        extra_sheet.append(["BMC", "Power", "Verify remote power", "Check remote power control"])
         contents = BytesIO()
         source.save(contents)
         source.close()
@@ -213,54 +229,14 @@ class DailyTaskApiTests(unittest.TestCase):
             self.db,
         )
 
-        added_column = add_shared_task_checklist_sheet(
-            task["id"], ChecklistSheetCreate(sheet_name="IPMI-BMC"), self.db
-        )
-        self.assertEqual(added_column["sheet_name"], "IPMI-BMC")
-        shared_row = add_shared_task_checklist_item(
-            task["id"],
-            ChecklistItemCreate(
-                sheet_name="IPMI-BMC",
-                test_item="Verify remote power control",
-                description="Validate power operations from BMC",
-            ),
-            self.db,
-        )
-        self.assertEqual(shared_row["item"]["test_item"], "Verify remote power control")
-
-        private_column = add_my_task_checklist_sheet(
-            task["id"], ChecklistSheetCreate(sheet_name="SFP+ / DAC / AOC / Fiber"),
-            self.user.id, self.db,
-        )
-        private_row = add_my_task_checklist_item(
-            task["id"],
-            ChecklistItemCreate(
-                sheet_name=private_column["sheet_name"],
-                test_item="Validate cable link-up and throughput",
-            ),
-            self.user.id,
-            self.db,
-        )["item"]
-        self.assertLess(private_row["id"], 0)
-        admin_private_row = add_shared_task_checklist_item(
-            task["id"],
-            ChecklistItemCreate(
-                sheet_name=private_column["sheet_name"],
-                test_item="Admin-added task-specific cable check",
-            ),
-            self.db,
-        )["item"]
-        self.assertLess(admin_private_row["id"], 0)
-        self.assertEqual(self.db.query(DailyTaskCustomChecklistItem).count(), 2)
-
         checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
-        self.assertIn("Master Checklist", checklist["sheets"])
-        self.assertIn("IPMI-BMC", checklist["sheets"])
-        self.assertIn("SFP+ / DAC / AOC / Fiber", checklist["sheets"])
-        self.assertEqual(len(checklist["items"]), 4)
+        self.assertEqual(checklist["sheets"], ["Master Checklist", "Downloads"])
+        self.assertEqual(len(checklist["items"]), 1)
+        self.assertEqual(checklist["items"][0]["sheet_name"], "Master Checklist")
+        self.assertEqual(checklist["items"][0]["test_item"], "Verify system")
         with self.assertRaises(HTTPException) as error:
             add_shared_task_checklist_sheet(
-                task["id"], ChecklistSheetCreate(sheet_name="ipmi-bmc"), self.db
+                task["id"], ChecklistSheetCreate(sheet_name="Another tab"), self.db
             )
         self.assertEqual(error.exception.status_code, 409)
         with self.assertRaises(HTTPException) as error:
@@ -270,12 +246,20 @@ class DailyTaskApiTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.status_code, 404)
 
+        private_row = add_my_task_checklist_item(
+            task["id"],
+            ChecklistItemCreate(
+                sheet_name="Master Checklist",
+                test_item="Validate cable link-up and throughput",
+            ),
+            self.user.id,
+            self.db,
+        )["item"]
         update_my_task_checklist_item(
             task["id"],
             private_row["id"],
             ChecklistProgressUpdate(
-                is_done=True,
-                result="Pass",
+                result="Completed",
                 remarks="Link and throughput passed",
                 process="Checked link and throughput",
             ),
@@ -286,13 +270,54 @@ class DailyTaskApiTests(unittest.TestCase):
         visible_private_row = next(item for item in admin_checklist["items"] if item["id"] == private_row["id"])
         self.assertTrue(visible_private_row["is_done"])
         self.assertEqual(visible_private_row["remarks"], "Link and throughput passed")
-        self.assertEqual(visible_private_row["process"], "Checked link and throughput")
-        self.assertEqual(admin_checklist["sheets"], checklist["sheets"])
+        self.assertEqual(admin_checklist["sheets"], ["Master Checklist", "Downloads"])
         task_summary = list_my_daily_tasks(self.user.id, self.db)["tasks"][0]
-        self.assertEqual(task_summary["total_checklist_items"], 4)
+        self.assertEqual(task_summary["total_checklist_items"], 2)
         self.assertEqual(task_summary["completed_checklist_items"], 1)
 
-    def test_checklist_documents_attach_to_shared_and_private_rows(self):
+    def test_task_download_can_be_uploaded_listed_downloaded_and_deleted(self):
+        source = Workbook()
+        source.active.title = "Master Checklist"
+        source.active.append(["Category", "Subcategory", "Test Item", "Description"])
+        source.active.append(["System", "Basics", "Verify system", "Check basic system behavior"])
+        contents = BytesIO()
+        source.save(contents)
+        source.close()
+        asyncio.run(upload_shared_daily_task_checklist(
+            UploadFile(filename="shared-checklist.xlsx", file=BytesIO(contents.getvalue())),
+            self.db,
+        ))
+        task = create_my_daily_task(
+            DailyTaskCreate(task="Share BIOS update", remarks="Prepare download"),
+            self.user.id,
+            self.db,
+        )
+        created = create_task_download(
+            task["id"],
+            TaskDownloadCreate(section="BIOS", title="Server BIOS", version="1.2"),
+            self.db,
+        )["download"]
+        upload_result = asyncio.run(upload_task_download(
+            task["id"],
+            created["id"],
+            UploadFile(filename="server-bios.bin", file=BytesIO(b"firmware")),
+            self.db,
+        ))
+        self.assertEqual(upload_result["download"]["filename"], "server-bios.bin")
+        self.assertEqual(upload_result["download"]["section"], "BIOS")
+
+        checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
+        self.assertEqual(checklist["downloads"][0]["title"], "Server BIOS")
+        response = get_my_task_download(task["id"], created["id"], self.user.id, self.db)
+        self.assertEqual(Path(response.path).read_bytes(), b"firmware")
+
+        stored_filename = self.db.query(DailyTaskDownload).filter(
+            DailyTaskDownload.id == created["id"]
+        ).one().stored_filename
+        delete_task_download(task["id"], created["id"], self.db)
+        self.assertFalse((Path(__file__).parents[1] / "private_uploads" / "daily-task-downloads" / stored_filename).exists())
+
+    def test_checklist_documents_attach_to_shared_and_custom_master_rows(self):
         source = Workbook()
         source.active.title = "Master Checklist"
         source.active.append(["Category", "Subcategory", "Test Item", "Description"])
@@ -309,16 +334,10 @@ class DailyTaskApiTests(unittest.TestCase):
             self.user.id,
             self.db,
         )
-        private_sheet = add_my_task_checklist_sheet(
-            task["id"],
-            ChecklistSheetCreate(sheet_name="IPMI-BMC"),
-            self.user.id,
-            self.db,
-        )
         shared_item = get_my_task_checklist(task["id"], self.user.id, self.db)["items"][0]
-        private_item = add_my_task_checklist_item(
+        custom_item = add_my_task_checklist_item(
             task["id"],
-            ChecklistItemCreate(sheet_name=private_sheet["sheet_name"], test_item="Verify BMC access"),
+            ChecklistItemCreate(sheet_name="Master Checklist", test_item="Verify BMC access"),
             self.user.id,
             self.db,
         )["item"]
@@ -335,19 +354,19 @@ class DailyTaskApiTests(unittest.TestCase):
                 self.assertEqual(uploaded["filename"], "client-reference.pdf")
                 self.assertEqual(uploaded["content_type"], "application/pdf")
 
-                private_upload = asyncio.run(upload_my_checklist_document(
+                custom_upload = asyncio.run(upload_my_checklist_document(
                     task["id"],
-                    private_item["id"],
+                    custom_item["id"],
                     UploadFile(filename="bmc-photo.png", file=BytesIO(b"\x89PNG\r\n\x1a\nimage")),
                     self.user.id,
                     self.db,
                 ))
                 checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
                 shared_docs = next(item for item in checklist["items"] if item["id"] == shared_item["id"])["documents"]
-                private_docs = next(item for item in checklist["items"] if item["id"] == private_item["id"])["documents"]
+                custom_docs = next(item for item in checklist["items"] if item["id"] == custom_item["id"])["documents"]
                 self.assertEqual([document["id"] for document in shared_docs], [uploaded["id"]])
-                self.assertEqual([document["id"] for document in private_docs], [private_upload["id"]])
-                self.assertEqual(private_docs[0]["content_type"], "image/png")
+                self.assertEqual([document["id"] for document in custom_docs], [custom_upload["id"]])
+                self.assertEqual(custom_docs[0]["content_type"], "image/png")
 
                 user_file = get_my_checklist_document(
                     task["id"], shared_item["id"], uploaded["id"], self.user.id, self.db

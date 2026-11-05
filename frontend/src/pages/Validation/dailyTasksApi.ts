@@ -3,6 +3,13 @@ import { getApiUrl } from '../../config';
 export const TICKETING_TOKEN_KEY = 'tyrone_ticketing_token';
 
 export type DailyTaskStatus = 'in_progress' | 'closed';
+export const DAILY_TASK_CHECKLIST_RESULTS = [
+  'Pending',
+  'Completed',
+  'Work in Progress',
+  'Escalated',
+] as const;
+export type DailyTaskChecklistResult = (typeof DAILY_TASK_CHECKLIST_RESULTS)[number];
 
 export type DailyTask = {
   id: number;
@@ -31,7 +38,7 @@ export type DailyTaskChecklistItem = {
   description: string;
   sort_order: number;
   is_done: boolean;
-  result: 'Pass' | 'Fail' | 'Pending';
+  result: DailyTaskChecklistResult;
   remarks: string;
   process: string;
   updated_at: string | null;
@@ -47,11 +54,27 @@ export type DailyTaskChecklistDocument = {
   uploaded_at: string;
 };
 
+export type DailyTaskDownload = {
+  id: number;
+  section: string;
+  title: string;
+  description: string;
+  version: string;
+  release_date: string;
+  size: string;
+  filename: string;
+  file_size: number | null;
+  uploaded_at: string;
+};
+
+export type DailyTaskDownloadDraft = Pick<DailyTaskDownload, 'section' | 'title' | 'description' | 'version'>;
+
 export type DailyTaskChecklist = {
   workbook: { id: number; filename: string; uploaded_at: string };
   task: { id: number; task: string; sr_id: string | null; status: DailyTaskStatus; user_id: number };
   sheets: string[];
   items: DailyTaskChecklistItem[];
+  downloads: DailyTaskDownload[];
 };
 
 export type DailyTaskWorkbookInfo = {
@@ -124,6 +147,25 @@ const fetchChecklistDocument = async (path: string, token: string): Promise<Blob
   return response.blob();
 };
 
+const uploadTaskDownloadFile = async (
+  path: string,
+  token: string,
+  file: File
+): Promise<DailyTaskDownload> => {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await fetch(`${getApiUrl()}${path}`, {
+    method: 'POST',
+    headers: { Authorization: 'Bear' + 'er ' + token },
+    body: form,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to upload the download file.');
+  }
+  return data.download as DailyTaskDownload;
+};
+
 export const userDailyTasksApi = {
   list: (token: string) => request<{ tasks: DailyTask[] }>('/daily-tasks', token),
   create: (token: string, body: DailyTaskDraft) =>
@@ -136,7 +178,7 @@ export const userDailyTasksApi = {
     token: string,
     taskId: number,
     itemId: number,
-    body: Pick<DailyTaskChecklistItem, 'is_done' | 'result' | 'remarks' | 'process'>
+    body: Pick<DailyTaskChecklistItem, 'result' | 'remarks'>
   ) => request<{ item: DailyTaskChecklistItem; task: DailyTask }>(
     `/daily-tasks/${taskId}/checklist/${itemId}`,
     token,
@@ -150,14 +192,17 @@ export const userDailyTasksApi = {
       `/daily-tasks/${taskId}/checklist/${itemId}/documents/${documentId}`,
       token
     ),
+  openTaskDownload: (token: string, taskId: number, downloadId: number) =>
+    fetchChecklistDocument(
+      `/daily-tasks/${taskId}/checklist/downloads/${downloadId}`,
+      token
+    ),
   deleteChecklistDocument: (token: string, taskId: number, itemId: number, documentId: number) =>
     request<{ id: number }>(
       `/daily-tasks/${taskId}/checklist/${itemId}/documents/${documentId}`,
       token,
       'DELETE'
     ),
-  addChecklistSheet: (token: string, taskId: number, sheet_name: string) =>
-    request<{ sheet_name: string }>(`/daily-tasks/${taskId}/checklist/sheets`, token, 'POST', { sheet_name }),
   addChecklistItem: (token: string, taskId: number, body: DailyTaskChecklistItemDraft) =>
     request<{ item: DailyTaskChecklistItem }>(`/daily-tasks/${taskId}/checklist/items`, token, 'POST', body),
 };
@@ -176,8 +221,19 @@ export const adminDailyTasksApi = {
       `/admin/daily-tasks/tasks/${taskId}/checklist/${itemId}/documents/${documentId}`,
       token
     ),
-  addChecklistSheet: (token: string, taskId: number, sheet_name: string) =>
-    request<{ sheet_name: string }>(`/admin/daily-tasks/tasks/${taskId}/checklist/sheets`, token, 'POST', { sheet_name }),
+  openTaskDownload: (token: string, taskId: number, downloadId: number) =>
+    fetchChecklistDocument(
+      `/admin/daily-tasks/tasks/${taskId}/downloads/${downloadId}/file`,
+      token
+    ),
+  createTaskDownload: (token: string, taskId: number, body: DailyTaskDownloadDraft) =>
+    request<{ download: DailyTaskDownload }>(`/admin/daily-tasks/tasks/${taskId}/downloads`, token, 'POST', body),
+  updateTaskDownload: (token: string, taskId: number, downloadId: number, body: DailyTaskDownloadDraft) =>
+    request<{ download: DailyTaskDownload }>(`/admin/daily-tasks/tasks/${taskId}/downloads/${downloadId}`, token, 'PATCH', body),
+  uploadTaskDownload: (token: string, taskId: number, downloadId: number, file: File) =>
+    uploadTaskDownloadFile(`/admin/daily-tasks/tasks/${taskId}/downloads/${downloadId}/file`, token, file),
+  deleteTaskDownload: (token: string, taskId: number, downloadId: number) =>
+    request<{ id: number }>(`/admin/daily-tasks/tasks/${taskId}/downloads/${downloadId}`, token, 'DELETE'),
   addChecklistItem: (token: string, taskId: number, body: DailyTaskChecklistItemDraft) =>
     request<{ item: DailyTaskChecklistItem }>(`/admin/daily-tasks/tasks/${taskId}/checklist/items`, token, 'POST', body),
   create: (token: string, body: DailyTaskDraft & { user_id: number }) =>

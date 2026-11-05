@@ -185,15 +185,24 @@
 .daily-task-checklist-table th { position: sticky; top: 0; background: #f4f6fa; color: #5f6f95; font-size: 10px; }
 .daily-task-checklist-table tfoot td { text-align: right; }
 .daily-task-checklist-table th:first-child,
-.daily-task-checklist-table td:first-child { min-width: 220px; }
+.daily-task-checklist-table td:first-child { min-width: 90px; }
+.daily-task-checklist-table th:nth-child(2),
+.daily-task-checklist-table td:nth-child(2) { min-width: 220px; }
 .daily-task-checklist-table td:first-child strong,
 .daily-task-checklist-table td:first-child span { display: block; }
-.daily-task-checklist-table td:first-child span,
-.daily-task-checklist-table td:first-child p { margin-top: 4px; color: #5f6f95; font-size: 10px; line-height: 1.45; }
+.daily-task-checklist-table td:nth-child(2) span,
+.daily-task-checklist-table td:nth-child(2) p { margin-top: 4px; color: #5f6f95; font-size: 10px; line-height: 1.45; }
 .daily-task-checklist-table select,
 .daily-task-checklist-table textarea { min-width: 100px; padding: 7px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #16213f; font: 10px 'Inter', sans-serif; }
+.daily-task-checklist-table select.daily-task-checklist-result { min-width: 150px; font-weight: 700; }
+.daily-task-checklist-result--pending { border-color: #dc2626 !important; background: #fef2f2 !important; color: #b91c1c !important; }
+.daily-task-checklist-result--completed { border-color: #16a34a !important; background: #f0fdf4 !important; color: #15803d !important; }
+.daily-task-checklist-result--work-in-progress { border-color: #ca8a04 !important; background: #fefce8 !important; color: #a16207 !important; }
+.daily-task-checklist-result--escalated { border-color: #2563eb !important; background: #eff6ff !important; color: #1d4ed8 !important; }
 .daily-task-checklist-table textarea { min-width: 160px; resize: vertical; }
 .daily-task-checklist-table input[type='checkbox'] { width: 16px; min-height: 16px; accent-color: #ed3833; }
+.daily-task-download-table { min-width: 900px; }
+.daily-task-download-table td:last-child button { min-height: 28px; padding: 0 9px; border: 0; border-radius: 4px; background: #1769aa; color: #fff; font: 600 10px 'Inter', sans-serif; cursor: pointer; overflow-wrap: anywhere; }
 .daily-task-checklist-table button { min-height: 30px; padding: 0 9px; border: 0; border-radius: 5px; background: #ed3833; color: #fff; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
 .daily-task-checklist-table button:hover { background: #ce2925; }
 .daily-task-checklist-table button:disabled { cursor: wait; opacity: .6; }

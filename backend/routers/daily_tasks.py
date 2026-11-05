@@ -25,6 +25,7 @@ from models import (
     DailyTaskCustomChecklistItem,
     DailyTaskCustomChecklistSheet,
     DailyTaskChecklistProgress,
+    DailyTaskDownload,
     DailyTaskWorkbook,
     TicketingUser,
 )
@@ -41,10 +42,15 @@ admin_router = APIRouter(
 )
 
 TaskStatus = Literal["in_progress", "closed"]
+ChecklistResult = Literal["Pending", "Completed", "Work in Progress", "Escalated"]
+CHECKLIST_RESULTS = {"Pending", "Completed", "Work in Progress", "Escalated"}
 MAX_WORKBOOK_BYTES = 10 * 1024 * 1024
 MAX_CHECKLIST_DOCUMENT_BYTES = 10 * 1024 * 1024
 CHECKLIST_DOCUMENT_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-checklist-documents"
+TASK_DOWNLOAD_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-downloads"
+MAX_TASK_DOWNLOAD_BYTES = 50 * 1024 * 1024
 CHECKLIST_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+TASK_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class DailyTaskCreate(BaseModel):
@@ -87,8 +93,7 @@ class AdminDailyTaskUpdate(DailyTaskUpdate):
 
 
 class ChecklistProgressUpdate(BaseModel):
-    is_done: bool
-    result: Literal["Pass", "Fail", "Pending"]
+    result: ChecklistResult
     remarks: str | None = Field(default=None, max_length=10000)
     process: str | None = Field(default=None, max_length=10000)
 
@@ -126,16 +131,32 @@ class ChecklistItemCreate(BaseModel):
         return value.strip()
 
 
+class TaskDownloadCreate(BaseModel):
+    section: str = Field(default="", max_length=100)
+    title: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=10000)
+    version: str | None = Field(default=None, max_length=50)
+
+
+class TaskDownloadUpdate(BaseModel):
+    section: str | None = Field(default=None, max_length=100)
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+    version: str | None = Field(default=None, max_length=50)
+
+
 def _serialize_task(task: DailyTask, user: TicketingUser, db: Session) -> dict[str, object]:
     workbook_id = task.checklist_workbook_id
     if workbook_id is None:
         workbook = db.query(DailyTaskWorkbook).filter(DailyTaskWorkbook.is_active.is_(True)).first()
         workbook_id = workbook.id if workbook else None
     total_items = db.query(DailyTaskChecklistItem).filter(
-        DailyTaskChecklistItem.workbook_id == workbook_id
+        DailyTaskChecklistItem.workbook_id == workbook_id,
+        DailyTaskChecklistItem.sheet_name.ilike("Master Checklist"),
     ).count() if workbook_id else 0
     custom_items = db.query(DailyTaskCustomChecklistItem).filter(
-        DailyTaskCustomChecklistItem.task_id == task.id
+        DailyTaskCustomChecklistItem.task_id == task.id,
+        DailyTaskCustomChecklistItem.sheet_name.ilike("Master Checklist"),
     ).all()
     total_items += len(custom_items)
     completed_items = db.query(DailyTaskChecklistProgress).join(
@@ -144,6 +165,7 @@ def _serialize_task(task: DailyTask, user: TicketingUser, db: Session) -> dict[s
     ).filter(
         DailyTaskChecklistProgress.task_id == task.id,
         DailyTaskChecklistItem.workbook_id == workbook_id,
+        DailyTaskChecklistItem.sheet_name.ilike("Master Checklist"),
         DailyTaskChecklistProgress.is_done.is_(True),
     ).count() if workbook_id else 0
     completed_items += sum(item.is_done for item in custom_items)
@@ -204,28 +226,6 @@ def _active_workbook(db: Session) -> DailyTaskWorkbook | None:
     ).first()
 
 
-def _create_checklist_sheet(db: Session, workbook_id: int, sheet_name: str) -> DailyTaskChecklistSheet:
-    existing = db.query(DailyTaskChecklistSheet).filter(
-        DailyTaskChecklistSheet.workbook_id == workbook_id
-    ).all()
-    if any(sheet.sheet_name.casefold() == sheet_name.casefold() for sheet in existing):
-        raise HTTPException(status_code=409, detail="A checklist column with this name already exists")
-    sheet = DailyTaskChecklistSheet(workbook_id=workbook_id, sheet_name=sheet_name)
-    db.add(sheet)
-    return sheet
-
-
-def _create_custom_checklist_sheet(db: Session, task_id: int, sheet_name: str) -> DailyTaskCustomChecklistSheet:
-    existing = db.query(DailyTaskCustomChecklistSheet).filter(
-        DailyTaskCustomChecklistSheet.task_id == task_id
-    ).all()
-    if any(sheet.sheet_name.casefold() == sheet_name.casefold() for sheet in existing):
-        raise HTTPException(status_code=409, detail="A checklist column with this name already exists")
-    sheet = DailyTaskCustomChecklistSheet(task_id=task_id, sheet_name=sheet_name)
-    db.add(sheet)
-    return sheet
-
-
 def _workbook_for_task(task: DailyTask, db: Session) -> DailyTaskWorkbook:
     workbook = db.get(DailyTaskWorkbook, task.checklist_workbook_id) if task.checklist_workbook_id else _active_workbook(db)
     if not workbook:
@@ -251,7 +251,7 @@ def _serialize_checklist_item(
         "description": item.description,
         "sort_order": item.sort_order,
         "is_done": progress.is_done if progress else False,
-        "result": progress.result if progress else "Pending",
+        "result": progress.result if progress and progress.result in CHECKLIST_RESULTS else "Pending",
         "remarks": progress.remarks if progress else "",
         "process": progress.process or "" if progress else "",
         "updated_at": progress.updated_at.isoformat() if progress else None,
@@ -272,7 +272,7 @@ def _serialize_custom_checklist_item(
         "description": item.description,
         "sort_order": item.sort_order,
         "is_done": item.is_done,
-        "result": item.result,
+        "result": item.result if item.result in CHECKLIST_RESULTS else "Pending",
         "remarks": item.remarks or "",
         "process": item.process or "",
         "updated_at": item.updated_at.isoformat(),
@@ -288,6 +288,21 @@ def _serialize_checklist_document(document: DailyTaskChecklistDocument) -> dict[
         "content_type": document.content_type,
         "file_size": document.file_size,
         "uploaded_at": document.uploaded_at.isoformat(),
+    }
+
+
+def _serialize_task_download(download: DailyTaskDownload) -> dict[str, object]:
+    return {
+        "id": download.id,
+        "section": download.section,
+        "title": download.title,
+        "description": download.description,
+        "version": download.version or "",
+        "release_date": download.release_date or "",
+        "size": download.size or "",
+        "filename": download.filename or "",
+        "file_size": download.file_size,
+        "uploaded_at": download.created_at.isoformat(),
     }
 
 
@@ -311,18 +326,8 @@ def _task_checklist(task: DailyTask, workbook: DailyTaskWorkbook, db: Session) -
         DailyTaskChecklistDocument.task_id == task.id
     ).order_by(DailyTaskChecklistDocument.uploaded_at, DailyTaskChecklistDocument.id).all():
         documents_by_item.setdefault(document.checklist_item_id, []).append(document)
-    shared_sheets = db.query(DailyTaskChecklistSheet.sheet_name).filter(
-        DailyTaskChecklistSheet.workbook_id == workbook.id
-    ).order_by(DailyTaskChecklistSheet.id).all()
-    custom_sheets = db.query(DailyTaskCustomChecklistSheet.sheet_name).filter(
-        DailyTaskCustomChecklistSheet.task_id == task.id
-    ).order_by(DailyTaskCustomChecklistSheet.id).all()
-    sheet_names = list(dict.fromkeys(
-        [row[0] for row in shared_sheets]
-        + [item.sheet_name for item in items]
-        + [row[0] for row in custom_sheets]
-        + [item.sheet_name for item in custom_items]
-    ))
+    master_items = [item for item in items if item.sheet_name.casefold() == "master checklist"]
+    master_custom_items = [item for item in custom_items if item.sheet_name.casefold() == "master checklist"]
     return {
         "workbook": {"id": workbook.id, "filename": workbook.filename, "uploaded_at": workbook.uploaded_at.isoformat()},
         "task": {
@@ -332,17 +337,23 @@ def _task_checklist(task: DailyTask, workbook: DailyTaskWorkbook, db: Session) -
             "status": task.status,
             "user_id": task.user_id,
         },
-        "sheets": sheet_names,
+        "sheets": ["Master Checklist", "Downloads"],
         "items": (
             [
                 _serialize_checklist_item(item, progress.get(item.id), documents_by_item.get(item.id))
-                for item in items
+                for item in master_items
             ]
             + [
                 _serialize_custom_checklist_item(item, documents_by_item.get(-item.id))
-                for item in custom_items
+                for item in master_custom_items
             ]
         ),
+        "downloads": [
+            _serialize_task_download(download)
+            for download in db.query(DailyTaskDownload).filter(
+                DailyTaskDownload.task_id == task.id
+            ).order_by(DailyTaskDownload.id).all()
+        ],
     }
 
 
@@ -456,6 +467,75 @@ def _checklist_document_response(document: DailyTaskChecklistDocument) -> FileRe
         content_disposition_type="inline",
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+def _task_download_or_404(task_id: int, download_id: int, db: Session) -> DailyTaskDownload:
+    download = db.query(DailyTaskDownload).filter(
+        DailyTaskDownload.id == download_id,
+        DailyTaskDownload.task_id == task_id,
+    ).first()
+    if not download:
+        raise HTTPException(status_code=404, detail="Task download not found")
+    return download
+
+
+def _task_download_response(download: DailyTaskDownload) -> FileResponse:
+    if not download.stored_filename or not download.filename or not download.content_type:
+        raise HTTPException(status_code=404, detail="Download file not found")
+    path = TASK_DOWNLOAD_DIR / download.stored_filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Download file not found")
+    return FileResponse(
+        path,
+        media_type=download.content_type,
+        filename=download.filename,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+async def _save_task_download_file(
+    download: DailyTaskDownload,
+    file: UploadFile,
+    db: Session,
+) -> dict[str, object]:
+    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not filename or len(filename) > 255:
+        raise HTTPException(status_code=400, detail="Choose a file with a valid name")
+    if not download.section.strip() or not download.title.strip():
+        raise HTTPException(status_code=400, detail="Enter a section and title before uploading a file")
+    contents = await file.read(MAX_TASK_DOWNLOAD_BYTES + 1)
+    if len(contents) > MAX_TASK_DOWNLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Download files must be 50 MB or smaller")
+
+    extension = Path(filename).suffix.casefold()
+    stored_filename = f"{uuid4().hex}{extension}"
+    path = TASK_DOWNLOAD_DIR / stored_filename
+    try:
+        path.write_bytes(contents)
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to store the download file") from error
+
+    old_path = TASK_DOWNLOAD_DIR / download.stored_filename if download.stored_filename else None
+    download.filename = filename
+    download.stored_filename = stored_filename
+    download.content_type = file.content_type or "application/octet-stream"
+    download.file_size = len(contents)
+    download.size = f"{len(contents) / (1024 * 1024):.1f} MB" if len(contents) >= 1024 * 1024 else f"{len(contents) / 1024:.1f} KB"
+    download.release_date = date.today().isoformat()
+    try:
+        db.commit()
+        db.refresh(download)
+    except SQLAlchemyError as error:
+        db.rollback()
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Unable to save the download details") from error
+    if old_path and old_path != path:
+        try:
+            old_path.unlink(missing_ok=True)
+        except OSError as error:
+            raise HTTPException(status_code=500, detail="Download was updated but the previous file could not be removed") from error
+    return _serialize_task_download(download)
 
 
 def _task_with_workbook(task_id: int, db: Session) -> tuple[DailyTask, DailyTaskWorkbook]:
@@ -573,6 +653,18 @@ def get_my_task_checklist(
     return _task_checklist(task, workbook, db)
 
 
+@user_router.get("/{task_id}/checklist/downloads/{download_id}")
+def get_my_task_download(
+    task_id: int,
+    download_id: int,
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = _task_user(db, user_id, engineer_only=False)
+    _owned_task(db, task_id, user.id)
+    return _task_download_response(_task_download_or_404(task_id, download_id, db))
+
+
 @user_router.patch("/{task_id}/checklist/{item_id}")
 def update_my_task_checklist_item(
     task_id: int,
@@ -591,7 +683,7 @@ def update_my_task_checklist_item(
         ).first()
         if not item:
             raise HTTPException(status_code=404, detail="Checklist item not found for this task")
-        item.is_done = body.is_done
+        item.is_done = body.result == "Completed"
         item.result = body.result
         item.remarks = body.remarks.strip() if body.remarks and body.remarks.strip() else None
         if "process" in body.model_fields_set:
@@ -623,7 +715,7 @@ def update_my_task_checklist_item(
     if not progress:
         progress = DailyTaskChecklistProgress(task_id=task.id, checklist_item_id=item.id)
         db.add(progress)
-    progress.is_done = body.is_done
+    progress.is_done = body.result == "Completed"
     progress.result = body.result
     progress.remarks = body.remarks.strip() if body.remarks and body.remarks.strip() else None
     if "process" in body.model_fields_set:
@@ -702,19 +794,8 @@ def add_my_task_checklist_sheet(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    task = _owned_task(db, task_id, user.id)
-    workbook = _workbook_for_task(task, db)
-    shared_names = db.query(DailyTaskChecklistSheet.sheet_name).filter(
-        DailyTaskChecklistSheet.workbook_id == workbook.id
-    ).all()
-    existing_shared_names = db.query(DailyTaskChecklistItem.sheet_name).filter(
-        DailyTaskChecklistItem.workbook_id == workbook.id
-    ).distinct().all()
-    if any(name[0].casefold() == body.sheet_name.casefold() for name in shared_names + existing_shared_names):
-        raise HTTPException(status_code=409, detail="A checklist column with this name already exists")
-    sheet = _create_custom_checklist_sheet(db, task.id, body.sheet_name)
-    db.commit()
-    return {"sheet_name": sheet.sheet_name}
+    _owned_task(db, task_id, user.id)
+    raise HTTPException(status_code=409, detail="Only Master Checklist and Downloads tabs are available")
 
 
 @user_router.post("/{task_id}/checklist/items", status_code=201)
@@ -726,20 +807,20 @@ def add_my_task_checklist_item(
 ):
     user = _task_user(db, user_id, engineer_only=False)
     task = _owned_task(db, task_id, user.id)
-    workbook = _workbook_for_task(task, db)
-    checklist = _task_checklist(task, workbook, db)
-    if body.sheet_name not in checklist["sheets"]:
+    _workbook_for_task(task, db)
+    if body.sheet_name.casefold() != "master checklist":
         raise HTTPException(status_code=404, detail="Checklist column not found for this task")
+    sheet_name = "Master Checklist"
     item = DailyTaskCustomChecklistItem(
         task_id=task.id,
-        sheet_name=body.sheet_name,
+        sheet_name=sheet_name,
         category=body.category,
         subcategory=body.subcategory,
         test_item=body.test_item,
         description=body.description,
         sort_order=db.query(DailyTaskCustomChecklistItem).filter(
             DailyTaskCustomChecklistItem.task_id == task.id,
-            DailyTaskCustomChecklistItem.sheet_name == body.sheet_name,
+            DailyTaskCustomChecklistItem.sheet_name == sheet_name,
         ).count() + 1,
     )
     db.add(item)
@@ -813,41 +894,32 @@ async def upload_shared_daily_task_checklist(
 
 @admin_router.post("/tasks/{task_id}/checklist/sheets", status_code=201)
 def add_shared_task_checklist_sheet(task_id: int, body: ChecklistSheetCreate, db: Session = Depends(get_db)):
-    task, workbook = _task_with_workbook(task_id, db)
-    item_sheet_names = db.query(DailyTaskChecklistItem.sheet_name).filter(
-        DailyTaskChecklistItem.workbook_id == workbook.id
-    ).distinct().all()
-    names = db.query(DailyTaskChecklistSheet.sheet_name).filter(
-        DailyTaskChecklistSheet.workbook_id == workbook.id
-    ).all()
-    task_private_names = db.query(DailyTaskCustomChecklistSheet.sheet_name).join(
-        DailyTask, DailyTaskCustomChecklistSheet.task_id == DailyTask.id
-    ).filter(DailyTask.checklist_workbook_id == workbook.id).all()
-    if any(name[0].casefold() == body.sheet_name.casefold() for name in names + item_sheet_names + task_private_names):
-        raise HTTPException(status_code=409, detail="A checklist column with this name already exists")
-    sheet = _create_checklist_sheet(db, workbook.id, body.sheet_name)
-    db.commit()
-    return {"sheet_name": sheet.sheet_name}
+    if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
+        raise HTTPException(status_code=404, detail="Daily task not found")
+    raise HTTPException(status_code=409, detail="Only Master Checklist and Downloads tabs are available")
 
 
 @admin_router.post("/tasks/{task_id}/checklist/items", status_code=201)
 def add_shared_task_checklist_item(task_id: int, body: ChecklistItemCreate, db: Session = Depends(get_db)):
     task, workbook = _task_with_workbook(task_id, db)
+    if body.sheet_name.casefold() != "master checklist":
+        raise HTTPException(status_code=404, detail="Checklist column not found")
+    sheet_name = "Master Checklist"
     private_sheet = db.query(DailyTaskCustomChecklistSheet).filter(
         DailyTaskCustomChecklistSheet.task_id == task.id,
-        DailyTaskCustomChecklistSheet.sheet_name == body.sheet_name,
+        DailyTaskCustomChecklistSheet.sheet_name == sheet_name,
     ).first()
     if private_sheet:
         custom_item = DailyTaskCustomChecklistItem(
             task_id=task.id,
-            sheet_name=body.sheet_name,
+            sheet_name=sheet_name,
             category=body.category,
             subcategory=body.subcategory,
             test_item=body.test_item,
             description=body.description,
             sort_order=db.query(DailyTaskCustomChecklistItem).filter(
                 DailyTaskCustomChecklistItem.task_id == task.id,
-                DailyTaskCustomChecklistItem.sheet_name == body.sheet_name,
+                DailyTaskCustomChecklistItem.sheet_name == sheet_name,
             ).count() + 1,
         )
         db.add(custom_item)
@@ -860,18 +932,18 @@ def add_shared_task_checklist_item(task_id: int, body: ChecklistItemCreate, db: 
     item_sheet_names = db.query(DailyTaskChecklistItem.sheet_name).filter(
         DailyTaskChecklistItem.workbook_id == workbook.id
     ).distinct().all()
-    if not any(name[0] == body.sheet_name for name in sheet_names + item_sheet_names):
+    if not any(name[0].casefold() == sheet_name.casefold() for name in sheet_names + item_sheet_names):
         raise HTTPException(status_code=404, detail="Checklist column not found")
     item = DailyTaskChecklistItem(
         workbook_id=workbook.id,
-        sheet_name=body.sheet_name,
+        sheet_name=sheet_name,
         category=body.category,
         subcategory=body.subcategory,
         test_item=body.test_item,
         description=body.description,
         sort_order=db.query(DailyTaskChecklistItem).filter(
             DailyTaskChecklistItem.workbook_id == workbook.id,
-            DailyTaskChecklistItem.sheet_name == body.sheet_name,
+            DailyTaskChecklistItem.sheet_name == sheet_name,
         ).count() + 1,
     )
     db.add(item)
@@ -899,6 +971,76 @@ def get_checklist_document_for_admin(
         raise HTTPException(status_code=404, detail="Daily task not found")
     document = _get_checklist_document(task_id, item_id, document_id, db)
     return _checklist_document_response(document)
+
+
+@admin_router.get("/tasks/{task_id}/downloads/{download_id}/file")
+def get_task_download_for_admin(
+    task_id: int,
+    download_id: int,
+    db: Session = Depends(get_db),
+):
+    if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
+        raise HTTPException(status_code=404, detail="Daily task not found")
+    return _task_download_response(_task_download_or_404(task_id, download_id, db))
+
+
+@admin_router.post("/tasks/{task_id}/downloads", status_code=201)
+def create_task_download(
+    task_id: int,
+    body: TaskDownloadCreate,
+    db: Session = Depends(get_db),
+):
+    if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
+        raise HTTPException(status_code=404, detail="Daily task not found")
+    download = DailyTaskDownload(task_id=task_id, **body.model_dump())
+    db.add(download)
+    db.commit()
+    db.refresh(download)
+    return {"download": _serialize_task_download(download)}
+
+
+@admin_router.patch("/tasks/{task_id}/downloads/{download_id}")
+def update_task_download(
+    task_id: int,
+    download_id: int,
+    body: TaskDownloadUpdate,
+    db: Session = Depends(get_db),
+):
+    download = _task_download_or_404(task_id, download_id, db)
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(download, field, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    db.refresh(download)
+    return {"download": _serialize_task_download(download)}
+
+
+@admin_router.post("/tasks/{task_id}/downloads/{download_id}/file")
+async def upload_task_download(
+    task_id: int,
+    download_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    download = _task_download_or_404(task_id, download_id, db)
+    return {"download": await _save_task_download_file(download, file, db)}
+
+
+@admin_router.delete("/tasks/{task_id}/downloads/{download_id}")
+def delete_task_download(
+    task_id: int,
+    download_id: int,
+    db: Session = Depends(get_db),
+):
+    download = _task_download_or_404(task_id, download_id, db)
+    path = TASK_DOWNLOAD_DIR / download.stored_filename if download.stored_filename else None
+    db.delete(download)
+    db.commit()
+    if path:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            raise HTTPException(status_code=500, detail="Download was deleted but its file could not be removed") from error
+    return {"id": download_id}
 
 
 @admin_router.get("/export")
@@ -1001,14 +1143,20 @@ def admin_delete_daily_task(task_id: int, db: Session = Depends(get_db)):
         DailyTaskChecklistDocument.task_id == task_id
     ).all()
     document_paths = [CHECKLIST_DOCUMENT_DIR / document.stored_filename for document in documents]
+    downloads = db.query(DailyTaskDownload).filter(DailyTaskDownload.task_id == task_id).all()
+    download_paths = [
+        TASK_DOWNLOAD_DIR / download.stored_filename
+        for download in downloads
+        if download.stored_filename
+    ]
     db.delete(task)
     db.commit()
-    for path in document_paths:
+    for path in document_paths + download_paths:
         try:
             path.unlink(missing_ok=True)
         except OSError as error:
             raise HTTPException(
                 status_code=500,
-                detail="Task was deleted but one or more checklist documents could not be removed",
+                detail="Task was deleted but one or more checklist files could not be removed",
             ) from error
     return {"message": "Daily task deleted"}
