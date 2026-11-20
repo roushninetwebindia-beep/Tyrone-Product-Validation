@@ -41,7 +41,7 @@ admin_router = APIRouter(
     dependencies=[Depends(require_admin_auth)],
 )
 
-TaskStatus = Literal["in_progress", "closed"]
+TaskStatus = Literal["not_started", "in_progress", "closed"]
 ChecklistResult = Literal["Pending", "Completed", "Work in Progress", "Escalated"]
 CHECKLIST_RESULTS = {"Pending", "Completed", "Work in Progress", "Escalated"}
 MAX_WORKBOOK_BYTES = 10 * 1024 * 1024
@@ -77,6 +77,7 @@ class DailyTaskCreate(BaseModel):
 
 class AdminDailyTaskCreate(DailyTaskCreate):
     user_id: int
+    status: TaskStatus = "not_started"
 
 
 class DailyTaskUpdate(BaseModel):
@@ -180,6 +181,7 @@ def _serialize_task(task: DailyTask, user: TicketingUser, db: Session) -> dict[s
         "remarks": task.remarks,
         "status": task.status,
         "task_date": task.task_date,
+        "is_allotted": task.is_allotted,
         "checklist_workbook_id": workbook_id,
         "completed_checklist_items": completed_items,
         "total_checklist_items": total_items,
@@ -1045,7 +1047,7 @@ def delete_task_download(
 
 @admin_router.get("/export")
 def export_daily_tasks(
-    status: Literal["all", "in_progress", "closed"] = "all",
+    status: Literal["all", "not_started", "in_progress", "closed"] = "all",
     search: str = "",
     db: Session = Depends(get_db),
 ):
@@ -1069,7 +1071,7 @@ def export_daily_tasks(
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Daily Tasks"
-    worksheet.append(["Task", "SR-ID", "User", "Email", "Client Details", "Remarks", "Status", "Date"])
+    worksheet.append(["Task Name", "Validation ID", "User", "Email", "Client Details", "Remarks", "Status", "Assigned Date"])
     for cell in worksheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="078F78")
@@ -1084,7 +1086,12 @@ def export_daily_tasks(
         worksheet.append([safe_cell(value) for value in [
             task["task"], task["sr_id"], task["user_name"], task["user_email"],
             task["client_details"], task["remarks"],
-            "Closed" if task["status"] == "closed" else "In Progress", task["task_date"],
+            {
+                "closed": "Completed",
+                "in_progress": "WIP",
+                "not_started": "Not Started",
+            }.get(task["status"], task["status"]),
+            task["task_date"],
         ]])
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions
@@ -1111,6 +1118,7 @@ def admin_create_daily_task(body: AdminDailyTaskCreate, db: Session = Depends(ge
     task = DailyTask(
         user_id=user.id,
         checklist_workbook_id=workbook.id if workbook else None,
+        is_allotted=True,
         **body.model_dump(exclude={"user_id"}),
     )
     db.add(task)

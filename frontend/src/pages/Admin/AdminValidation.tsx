@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { getAdminToken } from './api';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
+  DAILY_TASK_STATUS_LABELS,
   adminDailyTasksApi,
   type DailyTaskChecklist,
   type DailyTask,
   type DailyTaskDraft,
   type DailyTaskDownload,
   type DailyTaskStatus,
-  type DailyTaskWorkbookInfo,
 } from '../Validation/dailyTasksApi';
 import './AdminValidation.css';
 
@@ -31,7 +31,7 @@ const newTaskDraft = (userId = 0): AdminTaskDraft => {
     sr_id: '',
     client_details: '',
     remarks: '',
-    status: 'in_progress',
+    status: 'not_started',
     task_date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     user_id: userId,
   };
@@ -40,8 +40,6 @@ const newTaskDraft = (userId = 0): AdminTaskDraft => {
 const AdminValidation: React.FC = () => {
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [users, setUsers] = useState<Array<{ id: number; display_name: string; email: string }>>([]);
-  const [workbook, setWorkbook] = useState<DailyTaskWorkbookInfo | null>(null);
-  const [uploadingWorkbook, setUploadingWorkbook] = useState(false);
   const [taskChecklist, setTaskChecklist] = useState<DailyTaskChecklist | null>(null);
   const [checklistSheet, setChecklistSheet] = useState('');
   const [downloadFiles, setDownloadFiles] = useState<Record<number, File | null>>({});
@@ -112,7 +110,6 @@ const AdminValidation: React.FC = () => {
       const data = await adminDailyTasksApi.list(token);
       setTasks(data.tasks);
       setUsers(data.users);
-      setWorkbook(data.workbook);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load daily tasks.');
@@ -125,6 +122,7 @@ const AdminValidation: React.FC = () => {
 
   const totals = useMemo(() => ({
     total: tasks.length,
+    notStarted: tasks.filter((task) => task.status === 'not_started').length,
     inProgress: tasks.filter((task) => task.status === 'in_progress').length,
     closed: tasks.filter((task) => task.status === 'closed').length,
   }), [tasks]);
@@ -239,28 +237,6 @@ const AdminValidation: React.FC = () => {
       setError(cause instanceof Error ? cause.message : 'Unable to export daily tasks.');
     } finally {
       setExporting(false);
-    }
-  };
-
-  const uploadWorkbook = async (file?: File) => {
-    if (!file) return;
-    const token = getAdminToken();
-    if (!token) {
-      setError('Admin session expired. Sign in again to upload the checklist.');
-      return;
-    }
-    setUploadingWorkbook(true);
-    setError('');
-    setNotice('');
-    try {
-      const uploaded = await adminDailyTasksApi.uploadWorkbook(token, file);
-      setWorkbook(uploaded);
-      await loadTasks();
-      setNotice(`Shared checklist uploaded: ${uploaded.filename}`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to upload the checklist.');
-    } finally {
-      setUploadingWorkbook(false);
     }
   };
 
@@ -591,47 +567,22 @@ const AdminValidation: React.FC = () => {
       <header className="admin-validation-hero">
         <div>
           <p className="admin-validation-eyebrow">TEAM ACTIVITY</p>
-          <h2>Tasks Dashboard</h2>
-          <p>Monitor daily tasks users entered from support tickets and assign tasks directly.</p>
+          <h2>Work Allotted</h2>
+          <p>Assign work to individual engineers and monitor progress.</p>
         </div>
         <div className="admin-validation-hero-actions">
-          {/* <label className="admin-validation-upload">
-            {uploadingWorkbook ? 'Uploading...' : 'Upload shared Excel'}
-            <input type="file" accept=".xlsx" disabled={uploadingWorkbook} onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              void uploadWorkbook(file);
-            }} />
-          </label> */}
           <button type="button" className="admin-validation-add-task" disabled={!users.length} onClick={openCreate}>
-            + Add Daily Task
+            + Assign Work
           </button>
         </div>
       </header>
-      {/* <p className="admin-validation-workbook-info">
-        {workbook ? `Shared checklist: ${workbook.filename} · ${workbook.item_count} items` : 'No shared checklist uploaded yet. Upload an .xlsx file with “Test Item” in column C of its header row.'}
-      </p> */}
 
-      <div className="admin-validation-summary" aria-label="Daily task totals">
+      <div className="admin-validation-summary" aria-label="Work allotted totals">
         <article><span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>Total Tasks</span></div></article>
-        <article><span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>In Progress</span></div></article>
-        <article><span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Closed</span></div></article>
+        <article><span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{totals.notStarted}</strong><span>Not Started</span></div></article>
+        <article><span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div></article>
+        <article><span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Completed</span></div></article>
       </div>
-
-      {/* <section className="admin-validation-workflow" aria-labelledby="admin-daily-task-workflow">
-        <header>
-          <div>
-            <h3 id="admin-daily-task-workflow">How daily tasks work</h3>
-            <p>Users log tickets they receive by email. Admins can also enter tasks for a user.</p>
-          </div>
-          <button type="button" disabled={!users.length} onClick={openCreate}>Assign task to a user</button>
-        </header>
-        <ol>
-          <li><strong>User adds an emailed ticket</strong><span>Enter task, SR-ID, client details, remarks, status, and date in My Daily Tasks.</span></li>
-          <li><strong>Admin assigns directly</strong><span>Use Add Daily Task and select the engineer who owns the task.</span></li>
-          <li><strong>Progress stays visible here</strong><span>In Progress and Closed counts update as tasks are saved or closed by users.</span></li>
-        </ol>
-      </section> */}
 
       {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
       {notice ? <div className="admin-validation-message success" role="status">{notice}</div> : null}
@@ -645,12 +596,12 @@ const AdminValidation: React.FC = () => {
       <div className="admin-validation-task-toolbar">
         <label className="admin-validation-activity-search">
           <span className="sr-only">Search daily tasks</span>
-          <input type="search" placeholder="Search by user, SR-ID, task, client, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" placeholder="Search by user, Validation ID, task, client, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
         <label className="admin-validation-status-filter">
           <span className="sr-only">Filter tasks by status</span>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
-            <option value="all">All Status</option><option value="in_progress">In Progress</option><option value="closed">Closed</option>
+            <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="closed">Completed</option>
           </select>
         </label>
         <button type="button" className="admin-validation-refresh" disabled={loading} onClick={() => void loadTasks()}>
@@ -663,25 +614,25 @@ const AdminValidation: React.FC = () => {
 
       <section className="admin-validation-activity-list" aria-labelledby="admin-daily-task-list-title">
         <header>
-          <div><h3 id="admin-daily-task-list-title">All Daily Tasks</h3><p>Tasks submitted by users and tasks assigned by admins</p></div>
+          <div><h3 id="admin-daily-task-list-title">Work Allotted</h3><p>Tasks assigned to engineers and tasks submitted by users</p></div>
           <span>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}</span>
         </header>
         <div className="admin-validation-activity-table-wrap">
           <table className="admin-validation-activity-table admin-daily-task-table">
             <thead><tr>
-              <th scope="col">Task details</th><th scope="col">SR-ID</th><th scope="col">User</th>
-              <th scope="col">Client details</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Date</th><th scope="col">Actions</th>
+              <th scope="col">Validation ID</th><th scope="col">Task Name</th><th scope="col">Engineer</th>
+              <th scope="col">Client Details</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={8} className="admin-validation-empty">Loading daily tasks...</td></tr>
                 : visibleTasks.length ? visibleTasks.map((task) => (
                   <tr key={task.id}>
-                    <td className="admin-validation-activity-details"><strong>{task.task}</strong><p>{task.remarks}</p></td>
                     <td>{task.sr_id || '—'}</td>
+                    <td className="admin-validation-activity-details"><strong>{task.task}</strong><p>{task.remarks}</p></td>
                     <td><strong>{task.user_name}</strong><span className="admin-validation-user-email">{task.user_email}</span></td>
                     <td>{task.client_details || '—'}</td>
                     <td>{task.total_checklist_items ? `${task.completed_checklist_items}/${task.total_checklist_items} done` : '—'}</td>
-                    <td><span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : 'progress'}`}>{task.status === 'closed' ? 'Closed' : 'In progress'}</span></td>
+                    <td><span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span></td>
                     <td>{displayDate(task.task_date)}</td>
                     <td className="admin-validation-activity-actions">
                       <button
@@ -696,7 +647,7 @@ const AdminValidation: React.FC = () => {
                     </td>
                   </tr>
                 )) : <tr><td colSpan={8} className="admin-validation-empty">
-                  {search || statusFilter !== 'all' ? 'No tasks match your filters.' : 'No daily tasks yet. Users can add emailed tickets from My Daily Tasks, or an admin can assign a task here.'}
+                  {search || statusFilter !== 'all' ? 'No tasks match your filters.' : 'No work has been allotted yet. Assign a task to an engineer to get started.'}
                 </td></tr>}
             </tbody>
           </table>
@@ -742,8 +693,8 @@ const AdminValidation: React.FC = () => {
           <section className="admin-validation-modal" role="dialog" aria-modal="true" aria-labelledby="admin-daily-task-modal-title">
             <header>
               <div><p className="admin-validation-eyebrow">{editingTask ? 'EDIT DAILY TASK' : 'ASSIGN DAILY TASK'}</p>
-                <h3 id="admin-daily-task-modal-title">{editingTask ? 'Edit Daily Task' : 'Daily Task Input'}</h3>
-                <p>{editingTask ? 'Update task details or change its owner.' : 'Add a task and assign it to an engineer.'}</p></div>
+                <h3 id="admin-daily-task-modal-title">{editingTask ? 'Edit Assigned Work' : 'Assign Work'}</h3>
+                <p>{editingTask ? 'Update task details or change its owner.' : 'Assign a task to an engineer.'}</p></div>
               <button type="button" aria-label="Close daily task form" onClick={() => { setDraft(null); setEditingTask(null); }}>×</button>
             </header>
             <form onSubmit={(event) => void saveTask(event)}>
@@ -753,16 +704,16 @@ const AdminValidation: React.FC = () => {
                   {users.map((user) => <option key={user.id} value={user.id}>{user.display_name} · {user.email}</option>)}
                 </select>
               </label>
-              <label>Task *<span className="admin-validation-required"></span><input required maxLength={5000} value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} placeholder="Enter task description" /></label>
-              <label>SR-ID<input maxLength={150} value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} placeholder="Service Request ID from email" /></label>
+              <label>Task Name *<span className="admin-validation-required"></span><input required maxLength={5000} value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} placeholder="Enter task name" /></label>
+              <label>Validation ID<input maxLength={150} value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} placeholder="Enter validation ID" /></label>
               <label>Client Details<input maxLength={5000} value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} placeholder="Enter client details" /></label>
               <label>Remarks *<span className="admin-validation-required"></span><textarea required rows={4} maxLength={10000} value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} placeholder="Enter remarks..." /></label>
-              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="in_progress">In Progress</option><option value="closed">Closed</option></select></label>
-              <label>Date<input required type="date" value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
+              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="closed">Completed</option></select></label>
+              <label>Assigned Date<input required type="date" value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
               <footer>
                 <button type="button" className="cancel" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button>
-                <button type="submit" disabled={saving || !users.length}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Add Daily Task'}</button>
+                <button type="submit" disabled={saving || !users.length}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Assign Task'}</button>
               </footer>
             </form>
           </section>

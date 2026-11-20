@@ -12,10 +12,11 @@
 .admin-validation-create button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 4px; background: var(--navy); color: #fff; font: 600 11px 'Inter', sans-serif; cursor: pointer; }
 .admin-validation-hero .admin-validation-import button { background: #fff; color: #087d70; }
 .admin-validation-import button:disabled { opacity: .45; cursor: default; }
-.admin-validation-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.admin-validation-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .admin-validation-summary article { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); }
 .admin-validation-summary-icon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 9px; font-size: 20px; font-weight: 700; }
 .admin-validation-summary-icon.total { background: #d9f7ed; color: #079b72; }
+.admin-validation-summary-icon.not-started { background: #eef2f7; color: #5f6f95; }
 .admin-validation-summary-icon.progress { background: #fff3c4; color: #c98500; }
 .admin-validation-summary-icon.closed { background: #dcfce7; color: #16a34a; }
 .admin-validation-summary article div { display: grid; gap: 3px; }
@@ -247,7 +248,7 @@
   .admin-validation-file { flex: 1; max-width: none; }
   .admin-validation-checklist-backdrop { padding: 10px; }
   .admin-validation-checklist-page { width: 100%; max-height: calc(100vh - 20px); min-height: 0; padding: 14px; }
-  .admin-validation-summary { grid-template-columns: 1fr; }
+  .admin-validation-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-validation-workflow > header,
   .admin-validation-no-assignments { align-items: stretch; flex-direction: column; }
   .admin-validation-workflow ol { grid-template-columns: 1fr; }

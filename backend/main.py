@@ -19,6 +19,7 @@ from database import (
     engine,
     ensure_download_visibility_column,
     ensure_daily_task_checklist_column,
+    ensure_daily_task_allotted_column,
     ensure_daily_task_checklist_process_columns,
     ensure_product_image_url_column,
     ensure_product_overview_visibility_column,
@@ -37,6 +38,7 @@ ensure_product_overview_visibility_column()
 ensure_ticketing_user_role_column()
 ensure_ticketing_workspace_ticket_columns()
 ensure_daily_task_checklist_column()
+ensure_daily_task_allotted_column()
 ensure_daily_task_checklist_process_columns()
 with Session(engine) as db:
     ensure_admin_user(db)

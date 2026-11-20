@@ -4,6 +4,7 @@ import { getApiUrl } from '../../config';
 import CommandReference from '../Validation/CommandReference';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
+  DAILY_TASK_STATUS_LABELS,
   TICKETING_TOKEN_KEY,
   userDailyTasksApi,
   type DailyTask,
@@ -175,7 +176,7 @@ export const TicketingResetPasswordPage: React.FC = () => <TicketingAuthPage mod
 export const TicketingPortalPage: React.FC = () => {
   const navigate = useNavigate();
   const [identity, setIdentity] = useState<TicketingIdentity | null>(null);
-  const [activeSection, setActiveSection] = useState<'tasks' | 'commands' | 'settings'>('tasks');
+  const [activeSection, setActiveSection] = useState<'tasks' | 'allotted' | 'commands' | 'settings'>('tasks');
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 768);
   const [profileForm, setProfileForm] = useState({ displayName: '', email: '', currentPassword: '', newPassword: '', confirmPassword: '' });
   const [profileSaving, setProfileSaving] = useState(false);
@@ -255,8 +256,10 @@ export const TicketingPortalPage: React.FC = () => {
     navigate('/login', { replace: true });
   };
 
-  const selectSection = (section: 'tasks' | 'commands' | 'settings') => {
+  const selectSection = (section: 'tasks' | 'allotted' | 'commands' | 'settings') => {
     setActiveSection(section);
+    setSearch('');
+    setStatusFilter('all');
     if (window.matchMedia('(max-width: 768px)').matches) setSidebarOpen(false);
   };
 
@@ -357,7 +360,7 @@ export const TicketingPortalPage: React.FC = () => {
     try {
       const updated = await userDailyTasksApi.update(token, task.id, { status });
       setTasks((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
-      setNotice(status === 'closed' ? 'Task marked closed.' : 'Task reopened.');
+      setNotice(`Task status updated to ${DAILY_TASK_STATUS_LABELS[status]}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to update task status.');
     }
@@ -533,16 +536,20 @@ export const TicketingPortalPage: React.FC = () => {
     }
   };
 
-  const visibleTasks = tasks.filter((task) => {
+  const matchesTaskFilters = (task: DailyTask) => {
     const query = search.trim().toLowerCase();
     const statusMatches = statusFilter === 'all' || task.status === statusFilter;
     const searchMatches = !query || [
       task.task, task.sr_id || '', task.client_details || '', task.remarks,
     ].some((value) => value.toLowerCase().includes(query));
     return statusMatches && searchMatches;
-  });
-  const inProgressCount = tasks.filter((task) => task.status === 'in_progress').length;
-  const closedCount = tasks.length - inProgressCount;
+  };
+  const dailyTasks = tasks.filter((task) => !task.is_allotted);
+  const allottedTasks = tasks.filter((task) => task.is_allotted);
+  const visibleTasks = dailyTasks.filter(matchesTaskFilters);
+  const visibleAllottedTasks = allottedTasks.filter(matchesTaskFilters);
+  const inProgressCount = dailyTasks.filter((task) => task.status === 'in_progress').length;
+  const closedCount = dailyTasks.filter((task) => task.status === 'closed').length;
   const sheetNames = ['Master Checklist', 'Downloads'];
   const visibleChecklistItems = checklist?.items.filter((item) => item.sheet_name === selectedSheet) || [];
 
@@ -591,6 +598,9 @@ export const TicketingPortalPage: React.FC = () => {
             <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'tasks' ? 'active' : ''} aria-current={activeSection === 'tasks' ? 'page' : undefined} onClick={() => selectSection('tasks')}>
               <span aria-hidden="true">▤</span> My Daily Tasks
             </button>
+            <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'allotted' ? 'active' : ''} aria-current={activeSection === 'allotted' ? 'page' : undefined} onClick={() => selectSection('allotted')}>
+              <span aria-hidden="true">◷</span> Work Allotted
+            </button>
             <button type="button" tabIndex={sidebarOpen ? 0 : -1} className={activeSection === 'commands' ? 'active' : ''} aria-current={activeSection === 'commands' ? 'page' : undefined} onClick={() => selectSection('commands')}>
               <span aria-hidden="true">⌘</span> Command Reference
             </button>
@@ -604,7 +614,56 @@ export const TicketingPortalPage: React.FC = () => {
           </div>
         </aside>
         <section className="ticket-portal-content">
-          {activeSection === 'tasks' ? (
+          {activeSection === 'allotted' ? (
+            <section className="work-allotted-panel" aria-labelledby="work-allotted-title">
+              <p className="ticket-auth-kicker">ENGINEER WORKSPACE</p>
+              <h1 id="work-allotted-title">Work Allotted</h1>
+              <p className="ticket-portal-email">Tasks assigned to you by your administrator.</p>
+              {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
+              {notice ? <div className="ticket-auth-message success" role="status">{notice}</div> : null}
+              <div className="daily-tasks-controls">
+                <input type="search" aria-label="Search work allotted" placeholder="Search by Validation ID, task, client, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
+                <select aria-label="Filter allotted work by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
+                  <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="closed">Completed</option>
+                </select>
+              </div>
+              <div className="work-allotted-table-wrap">
+                <table className="work-allotted-table">
+                  <thead><tr>
+                    <th scope="col">Validation ID</th><th scope="col">Task Name</th><th scope="col">Client Details</th>
+                    <th scope="col">Status</th><th scope="col">Remarks</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
+                  </tr></thead>
+                  <tbody>
+                    {tasksLoading ? <tr><td colSpan={7} className="work-allotted-empty">Loading assigned work...</td></tr>
+                      : visibleAllottedTasks.length ? visibleAllottedTasks.map((task) => (
+                        <tr key={task.id}>
+                          <td>{task.sr_id || '—'}</td>
+                          <td>{task.task}</td>
+                          <td>{task.client_details || '—'}</td>
+                          <td>
+                            <select
+                              className={`daily-task-status ${task.status}`}
+                              aria-label={`Status for ${task.task}`}
+                              value={task.status}
+                              onChange={(event) => void changeTaskStatus(task, event.target.value as DailyTaskStatus)}
+                            >
+                              <option value="closed">Completed</option>
+                              <option value="in_progress">WIP</option>
+                              <option value="not_started">Not Started</option>
+                            </select>
+                          </td>
+                          <td>{task.remarks}</td>
+                          <td>{new Date(`${task.task_date}T00:00:00`).toLocaleDateString()}</td>
+                          <td><button type="button" onClick={() => openTaskForm(task)}>Edit</button></td>
+                        </tr>
+                      )) : <tr><td colSpan={7} className="work-allotted-empty">
+                        {allottedTasks.length ? 'No assigned work matches your filters.' : 'No work has been allotted to you yet.'}
+                      </td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : activeSection === 'tasks' ? (
             <>
         <p className="ticket-auth-kicker">TICKETING ACCOUNT</p>
         <h1>My Daily Tasks</h1>
@@ -612,10 +671,10 @@ export const TicketingPortalPage: React.FC = () => {
         <section className="daily-tasks-dashboard" aria-label="My daily tasks">
           <header className="daily-tasks-hero">
             <div><h2>My Daily Tasks</h2><p>Track support tickets and update your daily progress.</p></div>
-            <strong>{tasks.length} <span>Total Tasks</span></strong>
+            <strong>{dailyTasks.length} <span>Total Tasks</span></strong>
           </header>
           <div className="daily-tasks-summary">
-            <article><strong>{tasks.length}</strong><span>Total Tasks</span></article>
+            <article><strong>{dailyTasks.length}</strong><span>Total Tasks</span></article>
             <article><strong>{inProgressCount}</strong><span>In Progress</span></article>
             <article><strong>{closedCount}</strong><span>Closed</span></article>
           </div>
@@ -651,7 +710,7 @@ export const TicketingPortalPage: React.FC = () => {
                   </button>
                 </div>
               </article>
-            )) : <p className="daily-task-empty">{tasks.length ? 'No tasks match your search or status.' : 'No daily tasks yet. Add a task using the SR-ID and details from your manager’s email.'}</p>}
+            )) : <p className="daily-task-empty">{dailyTasks.length ? 'No tasks match your search or status.' : 'No daily tasks yet. Add a task using the SR-ID and details from your manager’s email.'}</p>}
           </div>
         </section>
             </>
@@ -700,15 +759,21 @@ export const TicketingPortalPage: React.FC = () => {
       {draft ? (
         <div className="daily-task-modal-backdrop" role="presentation">
           <section className="daily-task-modal" role="dialog" aria-modal="true" aria-labelledby="daily-task-modal-title">
-            <header><div><h2 id="daily-task-modal-title">Daily Task Input</h2><p>Log a ticket from your manager and track its progress.</p></div>
+            <header><div><h2 id="daily-task-modal-title">{editingTask?.is_allotted ? 'Edit Assigned Work' : editingTask ? 'Edit Daily Task' : 'Daily Task Input'}</h2><p>{editingTask?.is_allotted ? 'Update your assigned task details.' : 'Log a ticket from your manager and track its progress.'}</p></div>
               <button type="button" aria-label="Close" onClick={() => { setDraft(null); setEditingTask(null); }}>×</button></header>
             <form onSubmit={(event) => void saveTask(event)}>
-              <label>Task *<span></span><input required maxLength={5000} placeholder="Enter task description" value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} /></label>
-              <label>SR-ID<input maxLength={150} placeholder="Enter Service Request ID" value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} /></label>
+              <label>{editingTask?.is_allotted ? 'Task Name' : 'Task'} *<span></span><input required maxLength={5000} placeholder={editingTask?.is_allotted ? 'Enter task name' : 'Enter task description'} value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} /></label>
+              <label>{editingTask?.is_allotted ? 'Validation ID' : 'SR-ID'}<input maxLength={150} placeholder={editingTask?.is_allotted ? 'Enter validation ID' : 'Enter Service Request ID'} value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} /></label>
               <label>Client Details<input maxLength={5000} placeholder="Enter client details" value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} /></label>
               <label>Remarks *<span></span><textarea required rows={4} maxLength={10000} placeholder="Enter remarks..." value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} /></label>
-              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="in_progress">In Progress</option><option value="closed">Closed</option></select></label>
-              <label>Date<input type="date" required value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
+              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}>
+                {editingTask?.is_allotted ? (
+                  <><option value="closed">Completed</option><option value="in_progress">WIP</option><option value="not_started">Not Started</option></>
+                ) : (
+                  <><option value="in_progress">In Progress</option><option value="closed">Closed</option></>
+                )}
+              </select></label>
+              <label>{editingTask?.is_allotted ? 'Assigned Date' : 'Date'}<input type="date" required value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
               <footer><button type="button" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button><button type="submit" disabled={saving}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Submit Task'}</button></footer>
             </form>
@@ -721,7 +786,7 @@ export const TicketingPortalPage: React.FC = () => {
             <header>
               <div>
                 <h2 id="daily-task-checklist-title">{checklist?.task.task || 'Opening checklist...'}</h2>
-                <p>{checklist ? `${checklist.workbook.filename} · ${checklist.task.sr_id || 'No SR-ID'}` : 'Loading checklist...'}</p>
+                <p>{checklist ? `${checklist.workbook.filename} · ${checklist.task.sr_id || 'No Validation ID'}` : 'Loading checklist...'}</p>
               </div>
               <button type="button" aria-label="Close checklist" onClick={() => { setChecklist(null); setChecklistError(''); }}>×</button>
             </header>
@@ -729,7 +794,7 @@ export const TicketingPortalPage: React.FC = () => {
             {checklist ? (
               <>
                 <div className="daily-task-checklist-summary">
-                  <span className={`daily-task-status ${checklist.task.status}`}>{checklist.task.status === 'closed' ? 'Closed' : 'In Progress'}</span>
+                  <span className={`daily-task-status ${checklist.task.status}`}>{DAILY_TASK_STATUS_LABELS[checklist.task.status]}</span>
                   <span>{checklist.items.filter((item) => item.is_done).length} of {checklist.items.length} rows completed</span>
                 </div>
                 <nav className="daily-task-sheet-tabs" aria-label="Checklist worksheets">

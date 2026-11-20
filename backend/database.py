@@ -122,6 +122,19 @@ def ensure_daily_task_checklist_column():
             conn.exec_driver_sql("ALTER TABLE daily_tasks ADD COLUMN checklist_workbook_id INTEGER NULL")
 
 
+def ensure_daily_task_allotted_column():
+    """Mark tasks assigned by admins separately from daily tasks entered by users."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "is_allotted" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE daily_tasks ADD COLUMN is_allotted BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+
+
 def ensure_daily_task_checklist_process_columns():
     """Add process notes to existing shared and task-private checklist progress."""
     tables = set(inspect(engine).get_table_names())

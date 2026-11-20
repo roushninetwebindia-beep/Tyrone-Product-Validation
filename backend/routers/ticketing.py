@@ -24,7 +24,7 @@ from auth import (
     verify_password,
 )
 from database import get_db
-from models import Product, TicketingPasswordReset, TicketingUser, TicketingWorkspace, ValidationCheck
+from models import DailyTask, Product, TicketingPasswordReset, TicketingUser, TicketingWorkspace, ValidationCheck
 from validation_matching import check_matches_product
 
 admin_router = APIRouter(
@@ -283,6 +283,27 @@ def admin_reset_ticketing_user_password(user_id: int, db: Session = Depends(get_
     db.commit()
     revoke_ticketing_tokens(user.id)
     return {"temporary_password": temporary_password}
+
+
+@admin_router.delete("/{user_id}")
+def delete_ticketing_user(user_id: int, db: Session = Depends(get_db)):
+    user = db.query(TicketingUser).filter(TicketingUser.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    from routers.daily_tasks import admin_delete_daily_task
+
+    task_ids = [
+        task_id for (task_id,) in db.query(DailyTask.id).filter(DailyTask.user_id == user_id).all()
+    ]
+    for task_id in task_ids:
+        admin_delete_daily_task(task_id, db)
+
+    db.query(TicketingPasswordReset).filter(TicketingPasswordReset.user_id == user_id).delete()
+    db.delete(user)
+    db.commit()
+    revoke_ticketing_tokens(user_id)
+    return {"message": "User removed"}
 
 
 @tickets_router.get("/options")

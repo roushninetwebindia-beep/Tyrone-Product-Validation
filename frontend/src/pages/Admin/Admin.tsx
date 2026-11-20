@@ -936,7 +936,7 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
           {activeAdminModule === 'products' && !activeProductId ? (
             <section className="catalog-panel catalog-panel-full">
               <nav className="catalog-category-nav" aria-label="Filter products by category">
-                {PRODUCT_CATEGORIES.map((category) => (
+                {PRODUCT_CATEGORIES.map((category) => (  
                   <button
                     key={category}
                     type="button"

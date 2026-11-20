@@ -125,6 +125,20 @@ const UserManagement: React.FC = () => {
     }
   };
 
+  const handleRemoveUser = async (user: TicketingUser) => {
+    if (!window.confirm(`Permanently remove ${user.display_name} (${user.email}) and their assigned tasks and workspace data? This cannot be undone.`)) return;
+
+    setError('');
+    setNotice('');
+    try {
+      await api.ticketingUsers.delete(user.id);
+      setUsers((current) => current.filter((entry) => entry.id !== user.id));
+      setNotice(`${user.display_name} was removed.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to remove user');
+    }
+  };
+
   const resetPassword = async () => {
     if (!passwordResetUser) return;
     setResettingPassword(true);
@@ -226,6 +240,7 @@ const UserManagement: React.FC = () => {
                         <button type="button" onClick={() => void handleStatusChange(user)}>
                           {user.is_active ? 'Deactivate' : 'Reactivate'}
                         </button>
+                        <button className="ticket-user-remove-action" type="button" onClick={() => void handleRemoveUser(user)}>Remove</button>
                       </div>
                     </details>
                   </td>

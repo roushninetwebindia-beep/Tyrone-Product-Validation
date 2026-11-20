@@ -79,6 +79,8 @@ export const api = {
       req<TicketingUser>('PATCH', `/admin/ticketing/users/${id}`, body),
     setActive: (id: number, is_active: boolean) =>
       req<TicketingUser>('PATCH', `/admin/ticketing/users/${id}/status`, { is_active }),
+    delete: (id: number) =>
+      req<{ message: string }>('DELETE', `/admin/ticketing/users/${id}`),
     resetPassword: (id: number) =>
       req<{ temporary_password: string }>('POST', `/admin/ticketing/users/${id}/reset-password`),
   },

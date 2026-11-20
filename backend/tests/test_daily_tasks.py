@@ -105,6 +105,7 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(created["sr_id"], "SR-009")
         self.assertEqual(created["client_details"], "Client X")
         self.assertEqual(created["status"], "in_progress")
+        self.assertFalse(created["is_allotted"])
         self.assertEqual(len(list_my_daily_tasks(self.user.id, self.db)["tasks"]), 1)
 
         updated = update_my_daily_task(
@@ -136,6 +137,8 @@ class DailyTaskApiTests(unittest.TestCase):
         listed = list_daily_tasks_for_admin(self.db)
         self.assertEqual(len(listed["tasks"]), 1)
         self.assertEqual(listed["tasks"][0]["user_email"], self.user.email)
+        self.assertEqual(listed["tasks"][0]["status"], "not_started")
+        self.assertTrue(listed["tasks"][0]["is_allotted"])
         self.assertIn(self.user.id, [user["id"] for user in listed["users"]])
         self.assertEqual(admin_delete_daily_task(created["id"], self.db)["message"], "Daily task deleted")
         self.assertEqual(self.db.query(DailyTask).count(), 0)
@@ -145,6 +148,16 @@ class DailyTaskApiTests(unittest.TestCase):
             DailyTaskCreate(task="   ", remarks="required")
         with self.assertRaises(ValueError):
             DailyTaskCreate(task="Valid task", remarks="  ")
+        with self.assertRaises(ValidationError):
+            DailyTaskCreate(task="Valid task", remarks="Required", status="WIP")
+
+    def test_daily_task_accepts_all_work_allotted_statuses(self):
+        for status in ("not_started", "in_progress", "closed"):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    DailyTaskCreate(task="Task", remarks="Required", status=status).status,
+                    status,
+                )
 
     def test_shared_workbook_updates_user_progress_and_admin_status(self):
         source = Workbook()
@@ -458,7 +471,7 @@ class DailyTaskApiTests(unittest.TestCase):
         sheet = workbook["Daily Tasks"]
         self.assertEqual(sheet.max_row, 2)
         self.assertEqual(sheet["A2"].value, "Resolve service request")
-        self.assertEqual(sheet["G2"].value, "Closed")
+        self.assertEqual(sheet["G2"].value, "Completed")
         self.assertEqual(sheet["F2"].value, "'=1+1")
         workbook.close()
 

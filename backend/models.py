@@ -157,6 +157,7 @@ class DailyTask(Base):
     client_details: Mapped[str | None] = mapped_column(Text, nullable=True)
     remarks: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")
+    is_allotted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     task_date: Mapped[str] = mapped_column(String(50), nullable=False)
     checklist_workbook_id: Mapped[int | None] = mapped_column(
         ForeignKey("daily_task_workbooks.id", ondelete="SET NULL"), nullable=True

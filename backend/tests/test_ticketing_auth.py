@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 import routers.ticketing as ticketing
 from auth import require_ticketing_auth
 from database import Base
-from models import Product, TicketingUser, ValidationCheck
+from models import DailyTask, Product, TicketingUser, ValidationCheck
 from routers.validation import list_workspace_checks
 
 
@@ -105,6 +105,32 @@ class TicketingAuthTests(unittest.TestCase):
             self.db,
         )
         self.assertEqual(require_ticketing_auth(f"Bearer {login['token']}"), created["id"])
+
+    def test_admin_can_remove_user_and_their_assigned_tasks(self):
+        created = self.create_engineer()
+        user = self.db.query(TicketingUser).filter(TicketingUser.id == created["id"]).first()
+        self.db.add(DailyTask(
+            user_id=user.id,
+            task="Assigned validation",
+            remarks="Complete validation",
+            status="not_started",
+            task_date="2026-11-20",
+        ))
+        self.db.commit()
+        token = ticketing.issue_ticketing_token(user.id)
+
+        result = ticketing.delete_ticketing_user(user.id, self.db)
+
+        self.assertEqual(result["message"], "User removed")
+        self.assertIsNone(self.db.get(TicketingUser, user.id))
+        self.assertEqual(self.db.query(DailyTask).filter(DailyTask.user_id == user.id).count(), 0)
+        with self.assertRaises(HTTPException):
+            require_ticketing_auth(f"Bearer {token}")
+
+    def test_admin_remove_user_returns_not_found_for_unknown_user(self):
+        with self.assertRaises(HTTPException) as error:
+            ticketing.delete_ticketing_user(9999, self.db)
+        self.assertEqual(error.exception.status_code, 404)
 
     def test_ticket_contains_only_checks_matching_selected_motherboard(self):
         x13 = Product(

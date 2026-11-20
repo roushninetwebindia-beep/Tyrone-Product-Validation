@@ -2,7 +2,12 @@ import { getApiUrl } from '../../config';
 
 export const TICKETING_TOKEN_KEY = 'tyrone_ticketing_token';
 
-export type DailyTaskStatus = 'in_progress' | 'closed';
+export type DailyTaskStatus = 'not_started' | 'in_progress' | 'closed';
+export const DAILY_TASK_STATUS_LABELS: Record<DailyTaskStatus, string> = {
+  closed: 'Completed',
+  in_progress: 'WIP',
+  not_started: 'Not Started',
+};
 export const DAILY_TASK_CHECKLIST_RESULTS = [
   'Pending',
   'Completed',
@@ -22,6 +27,7 @@ export type DailyTask = {
   remarks: string;
   status: DailyTaskStatus;
   task_date: string;
+  is_allotted: boolean;
   checklist_workbook_id: number | null;
   completed_checklist_items: number;
   total_checklist_items: number;

@@ -139,8 +139,10 @@
 .daily-task-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .daily-task-status,
 .daily-task-sr { padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 600; }
+.daily-task-status { border: 0; appearance: auto; cursor: pointer; }
 .daily-task-status.in_progress { background: #fff3c4; color: #946000; }
 .daily-task-status.closed { background: #dcfce7; color: #147a3d; }
+.daily-task-status.not_started { background: #eef2f7; color: #5f6f95; }
 .daily-task-sr { background: #edf1f7; color: #20305c; }
 .daily-task-body > p { margin-top: 5px; color: #5f6f95; font-size: 10px; overflow-wrap: anywhere; }
 .daily-task-body > p.daily-task-remarks { color: #344767; }
@@ -150,6 +152,19 @@
 .daily-task-actions button { min-height: 30px; padding: 0 9px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #20305c; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
 .daily-task-actions button:hover { border-color: #20305c; }
 .daily-task-empty { padding: 26px; border: 1px solid #e0e4ea; border-radius: 9px; background: #fff; color: #5f6f95; font-size: 12px; text-align: center; }
+.work-allotted-panel { width: 100%; }
+.work-allotted-panel h1 { margin: 10px 0 6px; color: #16213f; font-size: 28px; font-weight: 600; }
+.work-allotted-table-wrap { overflow-x: auto; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
+.work-allotted-table { width: 100%; border-collapse: collapse; text-align: left; }
+.work-allotted-table th { padding: 12px 14px; background: #f7f9fd; color: #5f6f95; font-size: 10px; font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+.work-allotted-table td { min-width: 110px; padding: 13px 14px; border-top: 1px solid #e0e4ea; color: #344767; font-size: 11px; vertical-align: middle; }
+.work-allotted-table td:first-child { min-width: 180px; color: #16213f; font-weight: 600; }
+.work-allotted-table td:nth-child(3),
+.work-allotted-table td:nth-child(5) { min-width: 160px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-allotted-table td:nth-child(5) { min-width: 180px; }
+.work-allotted-table td:last-child { min-width: 75px; }
+.work-allotted-table td:last-child button { min-height: 30px; padding: 0 9px; border: 1px solid #d8deec; border-radius: 5px; background: #fff; color: #20305c; font: 600 10px 'Inter', sans-serif; cursor: pointer; }
+.work-allotted-empty { padding: 28px !important; color: #5f6f95 !important; text-align: center; }
 .daily-task-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgba(0,0,0,.78); }
 .daily-task-modal { width: min(420px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 16px; border-radius: 8px; background: #fff; box-shadow: 0 15px 50px rgba(0,0,0,.2); }
 .daily-task-modal > header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
@@ -247,7 +262,7 @@
   .ticket-portal-content h1 { font-size: 23px; }
   .ticket-portal-model-picker { padding: 20px; }
   .daily-tasks-hero { align-items: flex-start; flex-direction: column; }
-  .daily-tasks-summary { grid-template-columns: 1fr; }
+  .daily-tasks-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .daily-tasks-controls { grid-template-columns: 1fr 1fr; }
   .daily-tasks-controls input { grid-column: 1 / -1; }
   .daily-tasks-controls button { width: 100%; }
@@ -312,6 +327,7 @@
   .ticket-portal-content:has(.daily-tasks-dashboard) { padding: 26px 18px; }
   .ticket-settings-form { padding: 18px; }
   .ticket-command-controls { grid-template-columns: 1fr; }
+  .daily-tasks-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ticket-command-controls > span { white-space: normal; }
 }
 
@@ -527,7 +543,7 @@ body {
   }
 
   .daily-tasks-summary {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
