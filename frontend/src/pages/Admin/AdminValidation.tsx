@@ -40,6 +40,7 @@ const newTaskDraft = (userId = 0): AdminTaskDraft => {
 const AdminValidation: React.FC = () => {
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [users, setUsers] = useState<Array<{ id: number; display_name: string; email: string }>>([]);
+  const [, setWorkbook] = useState<DailyTaskWorkbookInfo | null>(null);
   const [taskChecklist, setTaskChecklist] = useState<DailyTaskChecklist | null>(null);
   const [checklistSheet, setChecklistSheet] = useState('');
   const [downloadFiles, setDownloadFiles] = useState<Record<number, File | null>>({});

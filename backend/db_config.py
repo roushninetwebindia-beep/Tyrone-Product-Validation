@@ -14,22 +14,46 @@ from urllib.parse import quote_plus
 from app_config import load_local_env
 
 
+#def detect_mysql_unix_socket() -> str | None:
+  #  """Return the first common MySQL socket path that exists."""
+  #  configured_socket = os.getenv("MYSQL_UNIX_SOCKET")
+   # if configured_socket:
+    #    return configured_socket
+
+    #common_paths = (
+     #   "/var/lib/mysql/mysql.sock",
+      #  "/run/mysqld/mysqld.sock",
+       # "/var/run/mysqld/mysqld.sock",
+        #"/tmp/mysql.sock",
+   # )
+    #for socket_path in common_paths:
+     #   if Path(socket_path).exists():
+      #      return socket_path
+    #return None
+
+
 def detect_mysql_unix_socket() -> str | None:
-    """Return the first common MySQL socket path that exists."""
+    """Return the first accessible MySQL socket path."""
     configured_socket = os.getenv("MYSQL_UNIX_SOCKET")
     if configured_socket:
         return configured_socket
 
     common_paths = (
-        "/var/lib/mysql/mysql.sock",
         "/run/mysqld/mysqld.sock",
         "/var/run/mysqld/mysqld.sock",
+        "/var/lib/mysql/mysql.sock",
         "/tmp/mysql.sock",
     )
+
     for socket_path in common_paths:
-        if Path(socket_path).exists():
-            return socket_path
+        try:
+            if Path(socket_path).exists():
+                return socket_path
+        except PermissionError:
+            continue
+
     return None
+
 
 
 def build_sqlalchemy_database_url() -> str:
