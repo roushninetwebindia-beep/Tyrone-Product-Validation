@@ -154,9 +154,15 @@ class DailyTask(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("ticketing_users.id", ondelete="CASCADE"), nullable=False, index=True)
     task: Mapped[str] = mapped_column(Text, nullable=False)
     sr_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    validation_check_id: Mapped[int | None] = mapped_column(
+        ForeignKey("validation_checks.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     client_details: Mapped[str | None] = mapped_column(Text, nullable=True)
     remarks: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
+    is_escalated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_critical_incident: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_allotted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     task_date: Mapped[str] = mapped_column(String(50), nullable=False)
     checklist_workbook_id: Mapped[int | None] = mapped_column(
@@ -170,6 +176,47 @@ class DailyTask(Base):
         default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         nullable=False,
+    )
+
+
+class DailyTaskStatusLog(Base):
+    __tablename__ = "daily_task_status_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ticketing_users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    from_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    to_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
+    )
+
+
+class DailyTaskAssignee(Base):
+    __tablename__ = "daily_task_assignees"
+    __table_args__ = (
+        UniqueConstraint("task_id", "user_id", name="uq_daily_task_assignee"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("ticketing_users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+
+class DailyTaskAttachment(Base):
+    __tablename__ = "daily_task_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
 
 

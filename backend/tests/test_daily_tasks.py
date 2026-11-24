@@ -15,22 +15,28 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base
-from models import DailyTask, DailyTaskDownload, DailyTaskWorkbook, TicketingUser
+from models import DailyTask, DailyTaskAssignee, DailyTaskAttachment, DailyTaskDownload, DailyTaskWorkbook, TicketingUser, ValidationCheck
 from routers.daily_tasks import (
     AdminDailyTaskCreate,
+    AdminDailyTaskUpdate,
     ChecklistProgressUpdate,
     ChecklistItemCreate,
     ChecklistSheetCreate,
     DailyTaskCreate,
     DailyTaskUpdate,
+    EscalateDailyTask,
     TaskDownloadCreate,
     admin_create_daily_task,
     admin_delete_daily_task,
+    admin_update_daily_task,
+    get_admin_task_status_logbook,
+    get_my_task_status_logbook,
     get_task_checklist_for_admin,
     get_my_task_checklist,
     get_my_checklist_document,
     get_checklist_document_for_admin,
     get_my_task_download,
+    get_my_task_attachment,
     add_my_task_checklist_item,
     add_my_task_checklist_sheet,
     add_shared_task_checklist_sheet,
@@ -40,11 +46,16 @@ from routers.daily_tasks import (
     upload_shared_daily_task_checklist,
     export_daily_tasks,
     create_my_daily_task,
+    delete_my_task_attachment,
+    escalate_my_daily_task,
     create_task_download,
     delete_task_download,
     list_daily_tasks_for_admin,
+    list_validation_checks_for_tasks,
     list_my_daily_tasks,
+    list_task_escalation_assignees,
     update_my_daily_task,
+    upload_my_task_attachment,
     upload_task_download,
 )
 
@@ -96,6 +107,7 @@ class DailyTaskApiTests(unittest.TestCase):
                 sr_id=" SR-009 ",
                 client_details=" Client X ",
                 remarks="  Started investigation  ",
+                priority="high",
                 task_date=date.today().isoformat(),
             ),
             self.user.id,
@@ -105,6 +117,8 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(created["sr_id"], "SR-009")
         self.assertEqual(created["client_details"], "Client X")
         self.assertEqual(created["status"], "in_progress")
+        self.assertEqual(created["priority"], "high")
+        self.assertFalse(created["is_escalated"])
         self.assertFalse(created["is_allotted"])
         self.assertEqual(len(list_my_daily_tasks(self.user.id, self.db)["tasks"]), 1)
 
@@ -118,7 +132,10 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(updated["remarks"], "Resolved and verified")
         with self.assertRaises(HTTPException) as error:
             update_my_daily_task(created["id"], DailyTaskUpdate(status="closed"), self.other_user.id, self.db)
-        self.assertEqual(error.exception.status_code, 404)
+        self.assertEqual(error.exception.status_code, 403)
+        visible = list_my_daily_tasks(self.other_user.id, self.db)["tasks"]
+        self.assertEqual(len(visible), 1)
+        self.assertFalse(visible[0]["can_edit"])
         with self.assertRaises(HTTPException) as error:
             update_my_daily_task(created["id"], DailyTaskUpdate(status=None), self.user.id, self.db)
         self.assertEqual(error.exception.status_code, 422)
@@ -143,6 +160,208 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(admin_delete_daily_task(created["id"], self.db)["message"], "Daily task deleted")
         self.assertEqual(self.db.query(DailyTask).count(), 0)
 
+    def test_critical_incidents_and_status_logbook_track_user_and_admin_changes(self):
+        created = create_my_daily_task(
+            DailyTaskCreate(
+                task="Investigate a production outage",
+                remarks="Service unavailable",
+                is_critical_incident=True,
+            ),
+            self.user.id,
+            self.db,
+        )
+        self.assertTrue(created["is_critical_incident"])
+        assigned_incident = admin_create_daily_task(
+            AdminDailyTaskCreate(
+                assignee_ids=[self.user.id, self.other_user.id],
+                task="Coordinate emergency recovery",
+                remarks="Respond to the incident",
+                is_critical_incident=True,
+                priority="urgent",
+            ),
+            self.db,
+        )
+        self.assertTrue(assigned_incident["is_critical_incident"])
+        self.assertEqual(len(assigned_incident["assigned_users"]), 2)
+        visible_to_admin = list_daily_tasks_for_admin(self.db)["tasks"]
+        self.assertTrue(next(task for task in visible_to_admin if task["id"] == created["id"])["is_critical_incident"])
+
+        update_my_daily_task(
+            created["id"], DailyTaskUpdate(status="blocked"), self.user.id, self.db
+        )
+        update_my_daily_task(
+            created["id"], DailyTaskUpdate(status="blocked"), self.user.id, self.db
+        )
+        user_logbook = get_my_task_status_logbook(created["id"], self.other_user.id, self.db)
+        self.assertEqual(len(user_logbook["entries"]), 1)
+        self.assertEqual(user_logbook["entries"][0]["actor_name"], self.user.display_name)
+        self.assertEqual(user_logbook["entries"][0]["from_status"], "in_progress")
+        self.assertEqual(user_logbook["entries"][0]["to_status"], "blocked")
+        self.assertTrue(user_logbook["entries"][0]["changed_at"])
+
+        admin_update_daily_task(
+            created["id"], AdminDailyTaskUpdate(status="closed"), self.db
+        )
+        admin_logbook = get_admin_task_status_logbook(created["id"], self.db)
+        self.assertEqual(len(admin_logbook["entries"]), 2)
+        self.assertEqual(admin_logbook["entries"][0]["actor_name"], "Admin")
+        self.assertEqual(admin_logbook["entries"][0]["from_status"], "blocked")
+        self.assertEqual(admin_logbook["entries"][0]["to_status"], "closed")
+
+    def test_multi_assignee_task_is_visible_and_editable_by_each_assignee(self):
+        created = admin_create_daily_task(
+            AdminDailyTaskCreate(
+                assignee_ids=[self.user.id, self.other_user.id],
+                task="Validate shared platform",
+                remarks="Coordinate the validation",
+            ),
+            self.db,
+        )
+
+        other_user_tasks = list_my_daily_tasks(self.other_user.id, self.db)["tasks"]
+        shared_task = next(task for task in other_user_tasks if task["id"] == created["id"])
+        self.assertTrue(shared_task["can_edit"])
+        self.assertEqual(
+            {assignee["id"] for assignee in shared_task["assigned_users"]},
+            {self.user.id, self.other_user.id},
+        )
+
+        updated = update_my_daily_task(
+            created["id"],
+            DailyTaskUpdate(status="blocked"),
+            self.other_user.id,
+            self.db,
+        )
+        self.assertEqual(updated["status"], "blocked")
+
+    def test_user_escalation_adds_assignee_without_removing_write_access(self):
+        created = create_my_daily_task(
+            DailyTaskCreate(task="Investigate a service issue", remarks="Started review"),
+            self.user.id,
+            self.db,
+        )
+        available = list_task_escalation_assignees(self.user.id, self.db)["users"]
+        self.assertIn(self.other_user.id, {user["id"] for user in available})
+
+        with self.assertRaises(HTTPException) as error:
+            escalate_my_daily_task(
+                created["id"], EscalateDailyTask(assignee_id=self.other_user.id),
+                self.other_user.id, self.db,
+            )
+        self.assertEqual(error.exception.status_code, 403)
+
+        escalated = escalate_my_daily_task(
+            created["id"], EscalateDailyTask(assignee_id=self.other_user.id),
+            self.user.id, self.db,
+        )
+        self.assertTrue(escalated["is_escalated"])
+        self.assertEqual(
+            {assignee["id"] for assignee in escalated["assigned_users"]},
+            {self.user.id, self.other_user.id},
+        )
+        self.assertTrue(escalated["can_edit"])
+        self.assertEqual(self.db.query(DailyTaskAssignee).filter(
+            DailyTaskAssignee.task_id == created["id"]
+        ).count(), 2)
+
+        updated = update_my_daily_task(
+            created["id"], DailyTaskUpdate(priority="urgent"), self.other_user.id, self.db
+        )
+        self.assertEqual(updated["priority"], "urgent")
+        retained = next(
+            task for task in list_my_daily_tasks(self.user.id, self.db)["tasks"]
+            if task["id"] == created["id"]
+        )
+        self.assertTrue(retained["can_edit"])
+
+        with self.assertRaises(HTTPException) as error:
+            escalate_my_daily_task(
+                created["id"], EscalateDailyTask(assignee_id=self.other_user.id),
+                self.user.id, self.db,
+            )
+        self.assertEqual(error.exception.status_code, 409)
+
+        with self.assertRaises(HTTPException) as error:
+            escalate_my_daily_task(
+                created["id"], EscalateDailyTask(assignee_id=self.user.id),
+                self.user.id, self.db,
+            )
+        self.assertEqual(error.exception.status_code, 422)
+
+    def test_validation_id_selector_returns_linked_check_details(self):
+        check = ValidationCheck(
+            sheet_name="Server Checks",
+            category="Storage",
+            subcategory="NVMe",
+            test_item="Verify drive discovery",
+            description="Confirm the drive is detected.",
+            platform_model="R1",
+        )
+        self.db.add(check)
+        self.db.commit()
+        self.db.refresh(check)
+
+        created = create_my_daily_task(
+            DailyTaskCreate(
+                task="Validate storage",
+                remarks="Starting validation",
+                sr_id="Old service request reference",
+                validation_check_id=check.id,
+            ),
+            self.user.id,
+            self.db,
+        )
+        self.assertEqual(created["sr_id"], str(check.id))
+        self.assertEqual(created["validation_check_id"], check.id)
+        self.assertEqual(created["validation_check"]["test_item"], "Verify drive discovery")
+        self.assertEqual(created["validation_check"]["platform_model"], "R1")
+        available = list_validation_checks_for_tasks(self.db)["validation_checks"]
+        self.assertEqual(available[0]["id"], check.id)
+
+        stored_task = self.db.get(DailyTask, created["id"])
+        stored_task.sr_id = "Legacy reference"
+        self.db.commit()
+        updated = update_my_daily_task(
+            created["id"],
+            DailyTaskUpdate(remarks="Validation is underway"),
+            self.user.id,
+            self.db,
+        )
+        self.assertEqual(updated["sr_id"], str(check.id))
+        self.assertEqual(self.db.get(DailyTask, created["id"]).sr_id, str(check.id))
+
+    def test_task_attachments_are_optional_and_shared_read_only(self):
+        created = create_my_daily_task(
+            DailyTaskCreate(task="Review customer report", remarks="Started review"),
+            self.user.id,
+            self.db,
+        )
+        self.assertEqual(created["attachments"], [])
+
+        with TemporaryDirectory() as directory:
+            with patch("routers.daily_tasks.TASK_ATTACHMENT_DIR", Path(directory)):
+                attachment = asyncio.run(upload_my_task_attachment(
+                    created["id"],
+                    UploadFile(filename="report.pdf", file=BytesIO(b"%PDF-1.4 report")),
+                    self.user.id,
+                    self.db,
+                ))
+                other_user_tasks = list_my_daily_tasks(self.other_user.id, self.db)["tasks"]
+                shared_task = next(task for task in other_user_tasks if task["id"] == created["id"])
+                self.assertEqual(shared_task["attachments"][0]["filename"], "report.pdf")
+                with self.assertRaises(HTTPException) as error:
+                    delete_my_task_attachment(
+                        created["id"], attachment["id"], self.other_user.id, self.db
+                    )
+                self.assertEqual(error.exception.status_code, 403)
+
+                response = get_my_task_attachment(
+                    created["id"], attachment["id"], self.other_user.id, self.db
+                )
+                self.assertEqual(Path(response.path).read_bytes(), b"%PDF-1.4 report")
+                delete_my_task_attachment(created["id"], attachment["id"], self.user.id, self.db)
+                self.assertEqual(self.db.query(DailyTaskAttachment).count(), 0)
+
     def test_daily_task_requires_task_and_remarks(self):
         with self.assertRaises(ValueError):
             DailyTaskCreate(task="   ", remarks="required")
@@ -151,18 +370,20 @@ class DailyTaskApiTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             DailyTaskCreate(task="Valid task", remarks="Required", status="WIP")
 
-    def test_daily_task_accepts_all_work_allotted_statuses(self):
-        for status in ("not_started", "in_progress", "closed"):
+    def test_daily_task_accepts_statuses_and_validates_priority(self):
+        for status in ("not_started", "in_progress", "blocked", "closed"):
             with self.subTest(status=status):
                 self.assertEqual(
                     DailyTaskCreate(task="Task", remarks="Required", status=status).status,
                     status,
                 )
+        with self.assertRaises(ValidationError):
+            DailyTaskCreate(task="Task", remarks="Required", priority="critical")
 
     def test_shared_workbook_updates_user_progress_and_admin_status(self):
         source = Workbook()
         sheet = source.active
-        sheet.title = "Server Checks"
+        sheet.title = "Master Checklist"
         sheet.append(["Category", "Subcategory", "Test Item", "Description"])
         sheet.append(["Setup", "Network", "Verify connection", "Check network availability"])
         sheet.append(["Setup", "Power", "Verify power", "Check power status"])
@@ -217,9 +438,8 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(admin_checklist["items"][0]["remarks"], "Connection is stable")
         self.assertEqual(admin_checklist["items"][0]["process"], "Ran the network diagnostic")
 
-        with self.assertRaises(HTTPException) as error:
-            get_my_task_checklist(created["id"], self.other_user.id, self.db)
-        self.assertEqual(error.exception.status_code, 404)
+        shared_checklist = get_my_task_checklist(created["id"], self.other_user.id, self.db)
+        self.assertFalse(shared_checklist["task"]["can_edit"])
 
     def test_checklist_only_exposes_master_checklist_and_downloads(self):
         source = Workbook()
@@ -257,7 +477,7 @@ class DailyTaskApiTests(unittest.TestCase):
                 task["id"], ChecklistSheetCreate(sheet_name="Private tab"),
                 self.other_user.id, self.db,
             )
-        self.assertEqual(error.exception.status_code, 404)
+        self.assertEqual(error.exception.status_code, 403)
 
         private_row = add_my_task_checklist_item(
             task["id"],
@@ -412,7 +632,7 @@ class DailyTaskApiTests(unittest.TestCase):
                         self.other_user.id,
                         self.db,
                     ))
-                self.assertEqual(error.exception.status_code, 404)
+                self.assertEqual(error.exception.status_code, 403)
 
                 delete_my_checklist_document(
                     task["id"], shared_item["id"], uploaded["id"], self.user.id, self.db
@@ -456,23 +676,38 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 413)
 
     def test_admin_export_includes_tasks_matching_status_and_search(self):
-        admin_create_daily_task(
+        task = admin_create_daily_task(
             AdminDailyTaskCreate(
                 user_id=self.user.id,
                 task="Resolve service request",
                 sr_id="SR-456",
                 remarks="=1+1",
                 status="closed",
+                priority="urgent",
             ),
             self.db,
+        )
+        escalate_my_daily_task(
+            task["id"], EscalateDailyTask(assignee_id=self.other_user.id),
+            self.user.id, self.db,
         )
         response = export_daily_tasks(status="closed", search="SR-456", db=self.db)
         workbook = load_workbook(BytesIO(response.body), read_only=True, data_only=True)
         sheet = workbook["Daily Tasks"]
         self.assertEqual(sheet.max_row, 2)
-        self.assertEqual(sheet["A2"].value, "Resolve service request")
-        self.assertEqual(sheet["G2"].value, "Completed")
-        self.assertEqual(sheet["F2"].value, "'=1+1")
+        self.assertEqual(sheet.max_column, 23)
+        self.assertEqual(sheet["B2"].value, "Resolve service request")
+        self.assertEqual(sheet["N1"].value, "Status")
+        self.assertEqual(sheet["O1"].value, "Priority")
+        self.assertEqual(sheet["P1"].value, "Escalated")
+        self.assertEqual(sheet["Q1"].value, "Critical Incident")
+        self.assertEqual(sheet["T1"].value, "Checklist Progress")
+        self.assertEqual(sheet["U1"].value, "Attachments")
+        self.assertEqual(sheet["N2"].value, "Completed")
+        self.assertEqual(sheet["O2"].value, "Urgent")
+        self.assertEqual(sheet["P2"].value, "Yes")
+        self.assertEqual(sheet["Q2"].value, "No")
+        self.assertEqual(sheet["M2"].value, "'=1+1")
         workbook.close()
 
 

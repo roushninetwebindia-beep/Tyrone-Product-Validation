@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getAdminToken } from './api';
+import DailyTaskReferenceCombobox from '../Validation/DailyTaskReferenceCombobox';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
+  DAILY_TASK_PRIORITY_LABELS,
   DAILY_TASK_STATUS_LABELS,
   adminDailyTasksApi,
   type DailyTaskChecklist,
   type DailyTask,
   type DailyTaskDraft,
   type DailyTaskDownload,
+  type DailyTaskPriority,
+  type DailyTaskStatusLog,
+  type DailyTaskValidationCheck,
   type DailyTaskStatus,
 } from '../Validation/dailyTasksApi';
 import './AdminValidation.css';
 
-type AdminTaskDraft = DailyTaskDraft & { user_id: number };
+type AdminTaskDraft = DailyTaskDraft & { assignee_ids: number[] };
 type ChecklistAddForm = {
   sheetName: 'Master Checklist';
   testItem: string;
@@ -24,22 +29,26 @@ const normalizedChecklistResult = (result: string) =>
   DAILY_TASK_CHECKLIST_RESULTS.includes(result as typeof DAILY_TASK_CHECKLIST_RESULTS[number]) ? result : 'Pending';
 const checklistResultClass = (result: string) => normalizedChecklistResult(result).toLowerCase().replace(/\s+/g, '-');
 
-const newTaskDraft = (userId = 0): AdminTaskDraft => {
+const newTaskDraft = (isCriticalIncident = false): AdminTaskDraft => {
   const now = new Date();
   return {
     task: '',
     sr_id: '',
+    validation_check_id: null,
     client_details: '',
     remarks: '',
     status: 'not_started',
+    priority: isCriticalIncident ? 'urgent' : 'medium',
+    is_critical_incident: isCriticalIncident,
     task_date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
-    user_id: userId,
+    assignee_ids: [],
   };
 };
 
 const AdminValidation: React.FC = () => {
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [users, setUsers] = useState<Array<{ id: number; display_name: string; email: string }>>([]);
+  const [validationChecks, setValidationChecks] = useState<DailyTaskValidationCheck[]>([]);
   const [taskChecklist, setTaskChecklist] = useState<DailyTaskChecklist | null>(null);
   const [checklistSheet, setChecklistSheet] = useState('');
   const [downloadFiles, setDownloadFiles] = useState<Record<number, File | null>>({});
@@ -50,16 +59,25 @@ const AdminValidation: React.FC = () => {
   const [savingChecklistAdd, setSavingChecklistAdd] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
+  const [taskSection, setTaskSection] = useState<'allotted' | 'daily' | 'critical'>('allotted');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<AdminTaskDraft | null>(null);
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [editingTask, setEditingTask] = useState<DailyTask | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [taskActionsMenu, setTaskActionsMenu] = useState<TaskActionsMenu | null>(null);
   const taskActionsMenuRef = useRef<HTMLDivElement>(null);
+  const assigneePickerRef = useRef<HTMLDivElement>(null);
+  const [assigneeSearch, setAssigneeSearch] = useState('');
+  const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
+  const [logbookTask, setLogbookTask] = useState<DailyTask | null>(null);
+  const [statusLogEntries, setStatusLogEntries] = useState<DailyTaskStatusLog[]>([]);
+  const [statusLogLoading, setStatusLogLoading] = useState(false);
+  const [statusLogError, setStatusLogError] = useState('');
 
   useEffect(() => {
     if (!taskActionsMenu) return;
@@ -82,6 +100,15 @@ const AdminValidation: React.FC = () => {
     };
   }, [taskActionsMenu]);
 
+  useEffect(() => {
+    if (!assigneePickerOpen) return undefined;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!assigneePickerRef.current?.contains(event.target as Node)) setAssigneePickerOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [assigneePickerOpen]);
+
   const toggleTaskActionsMenu = (taskId: number, button: HTMLButtonElement) => {
     if (taskActionsMenu?.taskId === taskId) {
       setTaskActionsMenu(null);
@@ -89,7 +116,7 @@ const AdminValidation: React.FC = () => {
     }
     const rect = button.getBoundingClientRect();
     const menuWidth = 180;
-    const menuHeight = 126;
+    const menuHeight = 160;
     const opensAbove = rect.bottom + menuHeight + 8 > window.innerHeight;
     setTaskActionsMenu({
       taskId,
@@ -110,6 +137,7 @@ const AdminValidation: React.FC = () => {
       const data = await adminDailyTasksApi.list(token);
       setTasks(data.tasks);
       setUsers(data.users);
+      setValidationChecks(data.validation_checks);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load daily tasks.');
@@ -120,43 +148,86 @@ const AdminValidation: React.FC = () => {
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
 
+  const openTaskLogbook = async (task: DailyTask) => {
+    const token = getAdminToken();
+    if (!token) {
+      setError('Admin session expired. Sign in again to view the status logbook.');
+      return;
+    }
+    setLogbookTask(task);
+    setStatusLogEntries([]);
+    setStatusLogError('');
+    setStatusLogLoading(true);
+    try {
+      const result = await adminDailyTasksApi.logbook(token, task.id);
+      setStatusLogEntries(result.entries);
+    } catch (cause) {
+      setStatusLogError(cause instanceof Error ? cause.message : 'Unable to load the status logbook.');
+    } finally {
+      setStatusLogLoading(false);
+    }
+  };
+
+  const sectionTasks = useMemo(() => tasks.filter((task) =>
+    taskSection === 'critical'
+      ? task.is_critical_incident
+      : task.is_allotted === (taskSection === 'allotted')
+  ), [tasks, taskSection]);
+
   const totals = useMemo(() => ({
-    total: tasks.length,
-    notStarted: tasks.filter((task) => task.status === 'not_started').length,
-    inProgress: tasks.filter((task) => task.status === 'in_progress').length,
-    closed: tasks.filter((task) => task.status === 'closed').length,
-  }), [tasks]);
+    total: sectionTasks.length,
+    notStarted: sectionTasks.filter((task) => task.status === 'not_started').length,
+    inProgress: sectionTasks.filter((task) => task.status === 'in_progress').length,
+    blocked: sectionTasks.filter((task) => task.status === 'blocked').length,
+    closed: sectionTasks.filter((task) => task.status === 'closed').length,
+  }), [sectionTasks]);
 
   const visibleTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return tasks.filter((task) => {
+    return sectionTasks.filter((task) => {
       const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
       const matchesSearch = !query || [
-        task.task, task.sr_id || '', task.user_name, task.user_email,
+        task.task, task.sr_id || '', String(task.validation_check_id || ''),
+        task.validation_check?.test_item || '', task.validation_check?.description || '',
+        task.user_name, task.user_email,
         task.client_details || '', task.remarks, task.task_date,
       ].some((value) => value.toLowerCase().includes(query));
       return matchesStatus && matchesSearch;
     });
-  }, [tasks, search, statusFilter]);
+  }, [sectionTasks, search, statusFilter]);
 
-  const openCreate = () => {
+  const matchingAssignees = useMemo(() => {
+    const query = assigneeSearch.trim().toLowerCase();
+    return users.filter((user) => !query || `${user.display_name} ${user.email}`.toLowerCase().includes(query));
+  }, [users, assigneeSearch]);
+
+  const openCreate = (isCriticalIncident = false) => {
     setEditingTask(null);
-    setDraft(newTaskDraft(users[0]?.id || 0));
+    setDraft(newTaskDraft(isCriticalIncident));
+    setAssigneeSearch('');
+    setAssigneePickerOpen(false);
+    setAttachmentFiles([]);
     setError('');
     setNotice('');
   };
 
   const openEdit = (task: DailyTask) => {
     setEditingTask(task);
+    setAssigneeSearch('');
+    setAssigneePickerOpen(false);
     setDraft({
       task: task.task,
       sr_id: task.sr_id,
+      validation_check_id: task.validation_check_id,
       client_details: task.client_details,
       remarks: task.remarks,
       status: task.status,
+      priority: task.priority,
+      is_critical_incident: task.is_critical_incident,
       task_date: task.task_date,
-      user_id: task.user_id,
+      assignee_ids: task.assigned_users.map((user) => user.id),
     });
+    setAttachmentFiles([]);
     setError('');
     setNotice('');
   };
@@ -166,6 +237,10 @@ const AdminValidation: React.FC = () => {
     const token = getAdminToken();
     if (!token || !draft) {
       setError('Admin session expired. Sign in again to save tasks.');
+      return;
+    }
+    if (!draft.assignee_ids.length) {
+      setError('Select at least one engineer.');
       return;
     }
     setSaving(true);
@@ -181,11 +256,29 @@ const AdminValidation: React.FC = () => {
       const saved = editingTask
         ? await adminDailyTasksApi.update(token, editingTask.id, body)
         : await adminDailyTasksApi.create(token, body);
+      let updated = saved;
+      const uploaded: DailyTask['attachments'] = [];
+      try {
+        for (const file of attachmentFiles) {
+          uploaded.push(await adminDailyTasksApi.uploadAttachment(token, saved.id, file));
+        }
+        updated = { ...saved, attachments: [...saved.attachments, ...uploaded] };
+      } catch (cause) {
+        setTasks((current) => editingTask
+          ? current.map((task) => task.id === saved.id ? { ...saved, attachments: [...saved.attachments, ...uploaded] } : task)
+          : [{ ...saved, attachments: [...saved.attachments, ...uploaded] }, ...current]);
+        setDraft(null);
+        setEditingTask(null);
+        setAttachmentFiles([]);
+        setError(`Task saved, but an attachment could not be uploaded: ${cause instanceof Error ? cause.message : 'Upload failed.'}`);
+        return;
+      }
       setTasks((current) => editingTask
-        ? current.map((task) => task.id === saved.id ? saved : task)
-        : [saved, ...current]);
+        ? current.map((task) => task.id === updated.id ? updated : task)
+        : [updated, ...current]);
       setDraft(null);
       setEditingTask(null);
+      setAttachmentFiles([]);
       setNotice(editingTask ? 'Daily task updated.' : 'Daily task assigned to the selected user.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save daily task.');
@@ -223,7 +316,7 @@ const AdminValidation: React.FC = () => {
     setExporting(true);
     setError('');
     try {
-      const blob = await adminDailyTasksApi.export(token, { status: statusFilter, search: search.trim() });
+      const blob = await adminDailyTasksApi.export(token, { status: 'all', search: '' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -403,6 +496,27 @@ const AdminValidation: React.FC = () => {
     }
   };
 
+  const openTaskAttachment = async (taskId: number, attachmentId: number, filename: string) => {
+    const token = getAdminToken();
+    if (!token) {
+      setError('Admin session expired. Sign in again to download attachments.');
+      return;
+    }
+    try {
+      const file = await adminDailyTasksApi.openAttachment(token, taskId, attachmentId);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to download the attachment.');
+    }
+  };
+
   const deleteTaskDownload = async (downloadId: number) => {
     const token = getAdminToken();
     if (!token || !taskChecklist) {
@@ -567,20 +681,40 @@ const AdminValidation: React.FC = () => {
       <header className="admin-validation-hero">
         <div>
           <p className="admin-validation-eyebrow">TEAM ACTIVITY</p>
-          <h2>Work Allotted</h2>
-          <p>Assign work to individual engineers and monitor progress.</p>
+          <h2>{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : 'Daily Tasks'}</h2>
+          <p>{taskSection === 'allotted'
+            ? 'Assign work to one or more engineers and monitor progress.'
+            : taskSection === 'critical'
+              ? 'Review critical incidents reported by engineers and assign responders.'
+              : 'Review daily tasks submitted by engineers.'}</p>
         </div>
         <div className="admin-validation-hero-actions">
-          <button type="button" className="admin-validation-add-task" disabled={!users.length} onClick={openCreate}>
+          {taskSection === 'allotted' ? <button type="button" className="admin-validation-add-task" disabled={!users.length} onClick={() => openCreate()}>
             + Assign Work
-          </button>
+          </button> : null}
+          {taskSection === 'critical' ? <button type="button" className="admin-validation-add-task" disabled={!users.length} onClick={() => openCreate(true)}>
+            + Assign Critical Incident
+          </button> : null}
         </div>
       </header>
 
-      <div className="admin-validation-summary" aria-label="Work allotted totals">
-        <article><span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>Total Tasks</span></div></article>
+      <nav className="admin-validation-task-tabs" aria-label="Task categories">
+        <button type="button" aria-pressed={taskSection === 'allotted'} className={taskSection === 'allotted' ? 'active' : ''} onClick={() => { setTaskSection('allotted'); setSearch(''); setStatusFilter('all'); }}>
+          Work Allotted <span>{tasks.filter((task) => task.is_allotted).length}</span>
+        </button>
+        <button type="button" aria-pressed={taskSection === 'daily'} className={taskSection === 'daily' ? 'active' : ''} onClick={() => { setTaskSection('daily'); setSearch(''); setStatusFilter('all'); }}>
+          Daily Tasks <span>{tasks.filter((task) => !task.is_allotted).length}</span>
+        </button>
+        <button type="button" aria-pressed={taskSection === 'critical'} className={taskSection === 'critical' ? 'active' : ''} onClick={() => { setTaskSection('critical'); setSearch(''); setStatusFilter('all'); }}>
+          Critical Incidents <span>{tasks.filter((task) => task.is_critical_incident).length}</span>
+        </button>
+      </nav>
+
+      <div className="admin-validation-summary" aria-label={`${taskSection === 'allotted' ? 'Work allotted' : taskSection === 'critical' ? 'Critical incident' : 'Daily task'} totals`}>
+        <article><span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>{taskSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></div></article>
         <article><span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{totals.notStarted}</strong><span>Not Started</span></div></article>
         <article><span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div></article>
+        <article><span className="admin-validation-summary-icon blocked" aria-hidden="true">!</span><div><strong>{totals.blocked}</strong><span>Blocker</span></div></article>
         <article><span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Completed</span></div></article>
       </div>
 
@@ -601,38 +735,49 @@ const AdminValidation: React.FC = () => {
         <label className="admin-validation-status-filter">
           <span className="sr-only">Filter tasks by status</span>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
-            <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="closed">Completed</option>
+            <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="closed">Completed</option>
           </select>
         </label>
         <button type="button" className="admin-validation-refresh" disabled={loading} onClick={() => void loadTasks()}>
           {loading ? 'Refreshing...' : 'Refresh'}
         </button>
         <button type="button" className="admin-validation-export" disabled={exporting || loading} onClick={() => void exportTasks()}>
-          {exporting ? 'Exporting...' : 'Export XLSX'}
+          {exporting ? 'Exporting...' : 'Export Full XLSX'}
         </button>
       </div>
 
       <section className="admin-validation-activity-list" aria-labelledby="admin-daily-task-list-title">
         <header>
-          <div><h3 id="admin-daily-task-list-title">Work Allotted</h3><p>Tasks assigned to engineers and tasks submitted by users</p></div>
+          <div><h3 id="admin-daily-task-list-title">{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : 'Daily Tasks'}</h3><p>{taskSection === 'allotted' ? 'Tasks assigned by administrators to engineers.' : taskSection === 'critical' ? 'Critical reports from both users and administrators.' : 'Tasks submitted by engineers.'}</p></div>
           <span>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}</span>
         </header>
         <div className="admin-validation-activity-table-wrap">
           <table className="admin-validation-activity-table admin-daily-task-table">
             <thead><tr>
-              <th scope="col">Validation ID</th><th scope="col">Task Name</th><th scope="col">Engineer</th>
+              <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Engineer</th><th scope="col">Priority</th><th scope="col">Critical Incident</th><th scope="col">Escalation</th>
               <th scope="col">Client Details</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={8} className="admin-validation-empty">Loading daily tasks...</td></tr>
+              {loading ? <tr><td colSpan={11} className="admin-validation-empty">Loading daily tasks...</td></tr>
                 : visibleTasks.length ? visibleTasks.map((task) => (
                   <tr key={task.id}>
-                    <td>{task.sr_id || '—'}</td>
-                    <td className="admin-validation-activity-details"><strong>{task.task}</strong><p>{task.remarks}</p></td>
+                    <td>{task.validation_check_id ?? task.sr_id ?? '—'}</td>
+                    <td className="admin-validation-activity-details">
+                      <strong>{task.task}</strong><p>{task.remarks}</p>
+                      {task.attachments.map((attachment) => <button
+                        key={attachment.id}
+                        type="button"
+                        className="admin-validation-attachment"
+                        onClick={() => void openTaskAttachment(task.id, attachment.id, attachment.filename)}
+                      >{attachment.filename}</button>)}
+                    </td>
                     <td><strong>{task.user_name}</strong><span className="admin-validation-user-email">{task.user_email}</span></td>
+                    <td><span className={`admin-validation-task-priority ${task.priority}`}>{DAILY_TASK_PRIORITY_LABELS[task.priority]}</span></td>
+                    <td>{task.is_critical_incident ? <span className="admin-validation-critical-badge">Critical</span> : '—'}</td>
+                    <td>{task.is_escalated ? <span className="admin-validation-escalation-badge">Escalated</span> : '—'}</td>
                     <td>{task.client_details || '—'}</td>
                     <td>{task.total_checklist_items ? `${task.completed_checklist_items}/${task.total_checklist_items} done` : '—'}</td>
-                    <td><span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span></td>
+                    <td><span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span></td>
                     <td>{displayDate(task.task_date)}</td>
                     <td className="admin-validation-activity-actions">
                       <button
@@ -646,8 +791,8 @@ const AdminValidation: React.FC = () => {
                       >⋮</button>
                     </td>
                   </tr>
-                )) : <tr><td colSpan={8} className="admin-validation-empty">
-                  {search || statusFilter !== 'all' ? 'No tasks match your filters.' : 'No work has been allotted yet. Assign a task to an engineer to get started.'}
+                )) : <tr><td colSpan={11} className="admin-validation-empty">
+                  {search || statusFilter !== 'all' ? 'No tasks match your filters.' : taskSection === 'allotted' ? 'No work has been allotted yet. Assign a task to an engineer to get started.' : taskSection === 'critical' ? 'No critical incidents have been reported.' : 'No daily tasks have been submitted yet.'}
                 </td></tr>}
             </tbody>
           </table>
@@ -679,6 +824,11 @@ const AdminValidation: React.FC = () => {
             <button
               type="button"
               role="menuitem"
+              onClick={() => { setTaskActionsMenu(null); void openTaskLogbook(task); }}
+            >Status logbook</button>
+            <button
+              type="button"
+              role="menuitem"
               className="delete"
               disabled={deletingId === task.id}
               onClick={() => { setTaskActionsMenu(null); void deleteTask(task); }}
@@ -692,30 +842,158 @@ const AdminValidation: React.FC = () => {
         <div className="admin-validation-modal-backdrop" role="presentation">
           <section className="admin-validation-modal" role="dialog" aria-modal="true" aria-labelledby="admin-daily-task-modal-title">
             <header>
-              <div><p className="admin-validation-eyebrow">{editingTask ? 'EDIT DAILY TASK' : 'ASSIGN DAILY TASK'}</p>
-                <h3 id="admin-daily-task-modal-title">{editingTask ? 'Edit Assigned Work' : 'Assign Work'}</h3>
-                <p>{editingTask ? 'Update task details or change its owner.' : 'Assign a task to an engineer.'}</p></div>
+              <div><p className="admin-validation-eyebrow">{draft.is_critical_incident
+                ? editingTask ? 'EDIT CRITICAL INCIDENT' : 'ASSIGN CRITICAL INCIDENT'
+                : editingTask ? 'EDIT DAILY TASK' : 'ASSIGN DAILY TASK'}</p>
+                <h3 id="admin-daily-task-modal-title">{draft.is_critical_incident
+                  ? editingTask ? 'Edit Critical Incident' : 'Assign Critical Incident'
+                  : editingTask ? 'Edit Assigned Work' : 'Assign Work'}</h3>
+                <p>{draft.is_critical_incident
+                  ? 'Assign responders and include the incident details and attachments.'
+                  : editingTask ? 'Update task details or change its assignees.' : 'Assign a task to one or more engineers.'}</p></div>
               <button type="button" aria-label="Close daily task form" onClick={() => { setDraft(null); setEditingTask(null); }}>×</button>
             </header>
             <form onSubmit={(event) => void saveTask(event)}>
-              <label>Assigned User * <span className="admin-validation-required"></span>
-                <select required value={draft.user_id || ''} onChange={(event) => setDraft({ ...draft, user_id: Number(event.target.value) })}>
-                  <option value="">Select an engineer</option>
-                  {users.map((user) => <option key={user.id} value={user.id}>{user.display_name} · {user.email}</option>)}
-                </select>
+              <fieldset className="admin-validation-assignees">
+                <legend>Assigned Users *</legend>
+                <div className="admin-validation-assignee-picker" ref={assigneePickerRef}>
+                  <div className={`admin-validation-assignee-control ${assigneePickerOpen ? 'is-open' : ''}`}>
+                    <div className="admin-validation-assignee-selected">
+                      {users.filter((user) => draft.assignee_ids.includes(user.id)).map((user) => <button
+                        key={user.id}
+                        type="button"
+                        aria-label={`Remove ${user.display_name}`}
+                        onClick={() => setDraft({
+                          ...draft,
+                          assignee_ids: draft.assignee_ids.filter((id) => id !== user.id),
+                        })}
+                      >{user.display_name}<span aria-hidden="true">×</span></button>)}
+                      <input
+                        type="search"
+                        role="combobox"
+                        aria-label="Search assigned users"
+                        aria-autocomplete="list"
+                        aria-expanded={assigneePickerOpen}
+                        aria-controls="admin-validation-assignee-options"
+                        autoComplete="off"
+                        value={assigneeSearch}
+                        placeholder={draft.assignee_ids.length ? 'Search users...' : 'Search or select users'}
+                        onFocus={() => setAssigneePickerOpen(true)}
+                        onChange={(event) => { setAssigneeSearch(event.target.value); setAssigneePickerOpen(true); }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') setAssigneePickerOpen(false);
+                          if (event.key === 'Enter' && assigneePickerOpen) event.preventDefault();
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-validation-assignee-toggle"
+                      aria-label={assigneePickerOpen ? 'Close user options' : 'Show user options'}
+                      aria-expanded={assigneePickerOpen}
+                      onClick={() => setAssigneePickerOpen((open) => !open)}
+                    >⌄</button>
+                  </div>
+                  {assigneePickerOpen ? (
+                    <div className="admin-validation-assignee-options" id="admin-validation-assignee-options" role="listbox" aria-label="Assigned users" aria-multiselectable="true">
+                      {matchingAssignees.length ? matchingAssignees.map((user) => {
+                        const selected = draft.assignee_ids.includes(user.id);
+                        return <label key={user.id} role="option" aria-selected={selected}>
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={(event) => setDraft({
+                              ...draft,
+                              assignee_ids: event.currentTarget.checked
+                                ? [...draft.assignee_ids, user.id]
+                                : draft.assignee_ids.filter((id) => id !== user.id),
+                            })}
+                          />
+                          <span><strong>{user.display_name}</strong><small>{user.email}</small></span>
+                        </label>;
+                      }) : <p>{users.length ? 'No users match your search.' : 'No active engineers are available.'}</p>}
+                    </div>
+                  ) : null}
+                </div>
+                <small>Select one or more engineers to assign this work.</small>
+              </fieldset>
+              <label className="admin-validation-critical-toggle">
+                <input
+                  type="checkbox"
+                  checked={draft.is_critical_incident}
+                  onChange={(event) => setDraft({ ...draft, is_critical_incident: event.currentTarget.checked })}
+                />
+                <span>Mark as Critical Incident</span>
               </label>
               <label>Task Name *<span className="admin-validation-required"></span><input required maxLength={5000} value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} placeholder="Enter task name" /></label>
-              <label>Validation ID<input maxLength={150} value={draft.sr_id || ''} onChange={(event) => setDraft({ ...draft, sr_id: event.target.value })} placeholder="Enter validation ID" /></label>
+              <label>Priority<select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as DailyTaskPriority })}>
+                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option>
+              </select></label>
+              <label>SR-ID / Validation ID
+                <DailyTaskReferenceCombobox
+                  id="admin-daily-task-reference"
+                  srId={draft.sr_id}
+                  validationCheckId={draft.validation_check_id}
+                  checks={validationChecks}
+                  onChange={({ srId, validationCheckId }) => setDraft({
+                    ...draft,
+                    sr_id: srId,
+                    validation_check_id: validationCheckId,
+                  })}
+                />
+              </label>
+              {validationChecks.find((check) => check.id === draft.validation_check_id) ? (() => {
+                const check = validationChecks.find((item) => item.id === draft.validation_check_id)!;
+                return <div className="admin-validation-linked-check">
+                  <strong>{check.test_item}</strong>
+                  <span>{[check.sheet_name, check.category, check.subcategory, check.platform_model].filter(Boolean).join(' · ')}</span>
+                  {check.description ? <p>{check.description}</p> : null}
+                </div>;
+              })() : null}
               <label>Client Details<input maxLength={5000} value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} placeholder="Enter client details" /></label>
+              <label>Attachments (optional)<input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                multiple
+                onChange={(event) => setAttachmentFiles(Array.from(event.currentTarget.files || []))}
+              /></label>
+              {attachmentFiles.length ? <span className="admin-validation-linked-check">{attachmentFiles.map((file) => file.name).join(', ')}</span> : null}
               <label>Remarks *<span className="admin-validation-required"></span><textarea required rows={4} maxLength={10000} value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} placeholder="Enter remarks..." /></label>
-              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="closed">Completed</option></select></label>
+              <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="closed">Completed</option></select></label>
               <label>Assigned Date<input required type="date" value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
               <footer>
                 <button type="button" className="cancel" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button>
-                <button type="submit" disabled={saving || !users.length}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Assign Task'}</button>
+                <button type="submit" disabled={saving || !users.length || !draft.assignee_ids.length}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Assign Task'}</button>
               </footer>
             </form>
+          </section>
+        </div>
+      ) : null}
+      {logbookTask ? (
+        <div className="admin-validation-modal-backdrop admin-validation-logbook-backdrop" role="presentation">
+          <section className="admin-validation-modal admin-validation-logbook" role="dialog" aria-modal="true" aria-labelledby="admin-task-logbook-title">
+            <header>
+              <div>
+                <p className="admin-validation-eyebrow">TASK HISTORY</p>
+                <h3 id="admin-task-logbook-title">Status Logbook</h3>
+                <p>{logbookTask.task}</p>
+              </div>
+              <button type="button" aria-label="Close status logbook" onClick={() => setLogbookTask(null)}>×</button>
+            </header>
+            {statusLogLoading ? <p className="admin-validation-empty">Loading status history...</p> : null}
+            {statusLogError ? <div className="admin-validation-message error" role="alert">{statusLogError}</div> : null}
+            {!statusLogLoading && !statusLogError && !statusLogEntries.length
+              ? <p className="admin-validation-empty">No status changes have been recorded yet.</p>
+              : null}
+            {statusLogEntries.length ? <ol className="admin-validation-logbook">
+              {statusLogEntries.map((entry) => <li key={entry.id}>
+                <strong>{DAILY_TASK_STATUS_LABELS[entry.from_status]} → {DAILY_TASK_STATUS_LABELS[entry.to_status]}</strong>
+                <span>Updated by {entry.actor_name}</span>
+                <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>
+              </li>)}
+            </ol> : null}
+            <footer><button type="button" className="cancel" onClick={() => setLogbookTask(null)}>Close</button></footer>
           </section>
         </div>
       ) : null}

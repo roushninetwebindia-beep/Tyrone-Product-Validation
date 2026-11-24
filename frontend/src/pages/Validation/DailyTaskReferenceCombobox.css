@@ -1,0 +1,119 @@
+.daily-task-reference-combobox {
+  position: relative;
+  width: 100%;
+}
+
+.daily-task-reference-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.daily-task-reference-control input {
+  width: 100%;
+  padding-right: 38px !important;
+}
+
+.daily-task-reference-toggle {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #5f6f95;
+  font: 16px 'Inter', sans-serif;
+  cursor: pointer;
+}
+
+.daily-task-reference-toggle:hover,
+.daily-task-reference-toggle[aria-expanded='true'] {
+  background: #f0f3f8;
+  color: #20305c;
+}
+
+.daily-task-reference-options {
+  position: absolute;
+  z-index: 1200;
+  top: calc(100% + 5px);
+  right: 0;
+  left: 0;
+  max-height: 250px;
+  overflow: auto;
+  border: 1px solid #d8deec;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(22, 33, 63, .16);
+}
+
+.daily-task-reference-options > button {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid #edf0f5;
+  background: #fff;
+  color: #20305c;
+  font: 11px 'Inter', sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.daily-task-reference-options > button:last-of-type {
+  border-bottom: 0;
+}
+
+.daily-task-reference-options > button:hover,
+.daily-task-reference-options > button.active,
+.daily-task-reference-options > button[aria-selected='true'] {
+  background: #f2f6fb;
+}
+
+.daily-task-reference-option-id {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #e8eff8;
+  color: #20305c;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.daily-task-reference-option-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.daily-task-reference-option-copy strong {
+  color: #16213f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.daily-task-reference-option-copy small {
+  color: #6b7891;
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.daily-task-reference-empty,
+.daily-task-reference-hint {
+  margin: 0;
+  padding: 12px;
+  color: #66748c;
+  font-size: 10px;
+}
+
+.daily-task-reference-hint {
+  border-top: 1px solid #edf0f5;
+  background: #f8fafd;
+}

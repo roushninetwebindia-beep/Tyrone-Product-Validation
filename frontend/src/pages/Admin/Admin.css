@@ -419,7 +419,7 @@
 
 /* ── Sidebar ───────────────────────────────────────────────── */
 .admin-sidebar {
-  width: var(--sidebar-w);
+  width: 20%;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   display: flex;

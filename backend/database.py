@@ -135,6 +135,58 @@ def ensure_daily_task_allotted_column():
             )
 
 
+def ensure_daily_task_validation_check_column():
+    """Add the optional validation checklist reference to existing daily tasks."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "validation_check_id" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE daily_tasks ADD COLUMN validation_check_id INTEGER NULL"
+            )
+
+
+def ensure_daily_task_priority_column():
+    """Add a default priority to existing daily tasks."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "priority" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE daily_tasks ADD COLUMN priority VARCHAR(20) NOT NULL DEFAULT 'medium'"
+            )
+
+
+def ensure_daily_task_escalated_column():
+    """Track whether a task has been escalated by an assignee."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "is_escalated" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE daily_tasks ADD COLUMN is_escalated BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+
+
+def ensure_daily_task_critical_incident_column():
+    """Mark existing daily tasks as non-critical by default."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    if "is_critical_incident" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE daily_tasks ADD COLUMN is_critical_incident BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+
+
 def ensure_daily_task_checklist_process_columns():
     """Add process notes to existing shared and task-private checklist progress."""
     tables = set(inspect(engine).get_table_names())
