@@ -18,6 +18,7 @@ export const DAILY_TASK_PRIORITY_LABELS: Record<DailyTaskPriority, string> = {
 };
 export type DailyTaskValidationCheck = {
   id: number;
+  validation_id: string | null;
   sheet_name: string;
   category: string;
   subcategory: string;
@@ -32,12 +33,67 @@ export type DailyTaskAttachment = {
   file_size: number;
   uploaded_at: string;
 };
-export type DailyTaskStatusLog = {
+export type DailyTaskActivityEntry = {
+  id: string;
+  actor_name: string;
+  event_type: string;
+  field_name: string | null;
+  old_value: string | null;
+  new_value: string | null;
+  from_status?: DailyTaskStatus;
+  to_status?: DailyTaskStatus;
+  changed_at: string;
+};
+export type DailyTaskWorkLogEntry = {
   id: number;
   actor_name: string;
-  from_status: DailyTaskStatus;
-  to_status: DailyTaskStatus;
-  changed_at: string;
+  work_date: string;
+  note: string;
+  created_at: string;
+  attachments: Array<{
+    id: number;
+    filename: string;
+    content_type: string;
+    file_size: number;
+    uploaded_at: string;
+  }>;
+};
+export const dailyTaskActivityLabel = (entry: DailyTaskActivityEntry) => {
+  if (entry.event_type === 'task_created') return 'Task created';
+  if (entry.event_type === 'task_deleted') return 'Task deleted';
+  if (entry.event_type === 'status_changed') {
+    if (entry.new_value === 'blocked') return 'Task blocked';
+    if (entry.old_value === 'blocked') return 'Blocker cleared';
+    return 'Status changed';
+  }
+  if (entry.event_type === 'blocker_reported') return 'Blocker details recorded';
+  if (entry.event_type === 'blocker_resolved') return 'Blocker cleared';
+  if (entry.event_type === 'checklist_updated') return 'Validation checklist updated';
+  if (entry.event_type === 'work_log_added') return 'Daily work log added';
+  if (entry.event_type === 'task_escalated') return 'Task escalated';
+  if (entry.event_type === 'operation_failed') return 'Operation failed';
+  if (entry.event_type === 'attachment_uploaded') return 'Task attachment uploaded';
+  if (entry.event_type === 'attachment_deleted') return 'Task attachment deleted';
+  if (entry.event_type === 'attachment_viewed') return 'Task attachment opened';
+  if (entry.event_type === 'checklist_document_uploaded') return 'Validation document uploaded';
+  if (entry.event_type === 'checklist_document_deleted') return 'Validation document deleted';
+  if (entry.event_type === 'checklist_document_viewed') return 'Validation document opened';
+  if (entry.event_type === 'checklist_item_added') return 'Checklist item added';
+  if (entry.event_type === 'validation_report_updated') return 'Validation report updated';
+  if (entry.event_type === 'validation_report_viewed') return 'Validation report opened';
+  if (entry.event_type === 'validation_download_added') return 'Validation download added';
+  if (entry.event_type === 'validation_download_updated') return 'Validation download updated';
+  if (entry.event_type === 'validation_download_uploaded') return 'Validation download file uploaded';
+  if (entry.event_type === 'validation_download_viewed') return 'Validation download opened';
+  if (entry.event_type === 'validation_download_deleted') return 'Validation download deleted';
+  return 'Task updated';
+};
+export const dailyTaskActivityValue = (value: string | null, fieldName: string | null) => {
+  if (value === null) return '—';
+  if (fieldName === 'Status' && Object.prototype.hasOwnProperty.call(DAILY_TASK_STATUS_LABELS, value)) {
+    return DAILY_TASK_STATUS_LABELS[value as DailyTaskStatus];
+  }
+  return value;
 };
 export const DAILY_TASK_CHECKLIST_RESULTS = [
   'Pending',
@@ -57,6 +113,8 @@ export type DailyTask = {
   validation_check_id: number | null;
   validation_check: DailyTaskValidationCheck | null;
   client_details: string | null;
+  mail_subject: string | null;
+  work_description: string | null;
   remarks: string;
   status: DailyTaskStatus;
   priority: DailyTaskPriority;
@@ -131,7 +189,7 @@ export type DailyTaskWorkbookInfo = {
 
 export type DailyTaskDraft = Pick<
   DailyTask,
-  'task' | 'sr_id' | 'validation_check_id' | 'client_details' | 'remarks' | 'status' | 'priority' | 'is_critical_incident' | 'task_date'
+  'task' | 'sr_id' | 'validation_check_id' | 'client_details' | 'mail_subject' | 'work_description' | 'remarks' | 'status' | 'priority' | 'is_critical_incident' | 'task_date'
 >;
 
 export type DailyTaskChecklistItemDraft = Pick<
@@ -192,6 +250,29 @@ const fetchChecklistDocument = async (path: string, token: string): Promise<Blob
   return response.blob();
 };
 
+const uploadTaskWorkLog = async (
+  path: string,
+  token: string,
+  workDate: string,
+  note: string,
+  files: File[]
+): Promise<DailyTaskWorkLogEntry> => {
+  const form = new FormData();
+  form.append('work_date', workDate);
+  form.append('note', note);
+  files.forEach((file) => form.append('files', file));
+  const response = await fetch(`${getApiUrl()}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to save the work log.');
+  }
+  return data as DailyTaskWorkLogEntry;
+};
+
 const uploadTaskDownloadFile = async (
   path: string,
   token: string,
@@ -222,9 +303,18 @@ export const userDailyTasksApi = {
   update: (token: string, id: number, body: Partial<DailyTaskDraft>) =>
     request<DailyTask>(`/daily-tasks/${id}`, token, 'PATCH', body),
   logbook: (token: string, id: number) =>
-    request<{ entries: DailyTaskStatusLog[] }>(`/daily-tasks/${id}/logbook`, token),
-  escalate: (token: string, id: number, assigneeId: number) =>
-    request<DailyTask>(`/daily-tasks/${id}/escalate`, token, 'POST', { assignee_id: assigneeId }),
+    request<{ entries: DailyTaskActivityEntry[] }>(`/daily-tasks/${id}/logbook`, token),
+  workLogbook: (token: string, id: number) =>
+    request<{ entries: DailyTaskWorkLogEntry[] }>(`/daily-tasks/${id}/work-logbook`, token),
+  addWorkLog: (token: string, id: number, workDate: string, note: string, files: File[]) =>
+    uploadTaskWorkLog(`/daily-tasks/${id}/work-logbook`, token, workDate, note, files),
+  openWorkLogAttachment: (token: string, taskId: number, entryId: number, attachmentId: number) =>
+    fetchChecklistDocument(
+      `/daily-tasks/${taskId}/work-logbook/${entryId}/attachments/${attachmentId}`,
+      token
+    ),
+  escalate: (token: string, id: number, assigneeIds: number[]) =>
+    request<DailyTask>(`/daily-tasks/${id}/escalate`, token, 'POST', { assignee_ids: assigneeIds }),
   uploadAttachment: (token: string, taskId: number, file: File) =>
     uploadTaskAttachment(`/daily-tasks/${taskId}/attachments`, token, file),
   openAttachment: (token: string, taskId: number, attachmentId: number) =>
@@ -277,7 +367,14 @@ export const adminDailyTasksApi = {
   checklist: (token: string, id: number) =>
     request<DailyTaskChecklist>(`/admin/daily-tasks/tasks/${id}/checklist`, token),
   logbook: (token: string, id: number) =>
-    request<{ entries: DailyTaskStatusLog[] }>(`/admin/daily-tasks/${id}/logbook`, token),
+    request<{ entries: DailyTaskActivityEntry[] }>(`/admin/daily-tasks/${id}/logbook`, token),
+  workLogbook: (token: string, id: number) =>
+    request<{ entries: DailyTaskWorkLogEntry[] }>(`/admin/daily-tasks/${id}/work-logbook`, token),
+  openWorkLogAttachment: (token: string, taskId: number, entryId: number, attachmentId: number) =>
+    fetchChecklistDocument(
+      `/admin/daily-tasks/${taskId}/work-logbook/${entryId}/attachments/${attachmentId}`,
+      token
+    ),
   openChecklistDocument: (token: string, taskId: number, itemId: number, documentId: number) =>
     fetchChecklistDocument(
       `/admin/daily-tasks/tasks/${taskId}/checklist/${itemId}/documents/${documentId}`,
@@ -311,7 +408,7 @@ export const adminDailyTasksApi = {
     request<DailyTask>(`/admin/daily-tasks/${id}`, token, 'PATCH', body),
   delete: (token: string, id: number) =>
     request<{ message: string }>(`/admin/daily-tasks/${id}`, token, 'DELETE'),
-  export: async (token: string, filters: { status: string; search: string }) => {
+  export: async (token: string, filters: { status: string; search: string; priority?: string }) => {
     const params = new URLSearchParams(filters);
     const response = await fetch(`${getApiUrl()}/admin/daily-tasks/export?${params}`, {
       headers: { Authorization: `Bearer ${token}` },

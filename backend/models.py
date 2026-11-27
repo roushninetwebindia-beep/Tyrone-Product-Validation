@@ -14,9 +14,9 @@ downloads           — firmware / document downloads for a product
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -158,6 +158,8 @@ class DailyTask(Base):
         ForeignKey("validation_checks.id", ondelete="SET NULL"), nullable=True, index=True
     )
     client_details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mail_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
+    work_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     remarks: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
@@ -191,6 +193,53 @@ class DailyTaskStatusLog(Base):
     from_status: Mapped[str] = mapped_column(String(20), nullable=False)
     to_status: Mapped[str] = mapped_column(String(20), nullable=False)
     changed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
+    )
+
+
+class DailyTaskActivityLog(Base):
+    __tablename__ = "daily_task_activity_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    field_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
+    )
+
+
+class DailyTaskWorkLog(Base):
+    __tablename__ = "daily_task_work_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("daily_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ticketing_users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    work_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
+    )
+
+
+class DailyTaskWorkLogAttachment(Base):
+    __tablename__ = "daily_task_work_log_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    work_log_id: Mapped[int] = mapped_column(
+        ForeignKey("daily_task_work_logs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
 
@@ -282,6 +331,7 @@ class ValidationCheck(Base):
     __tablename__ = "validation_checks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    validation_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
     sheet_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     category: Mapped[str] = mapped_column(String(150), nullable=False, default="")
     subcategory: Mapped[str] = mapped_column(String(150), nullable=False, default="")

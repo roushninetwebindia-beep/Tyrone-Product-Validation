@@ -23,8 +23,11 @@ from database import (
     ensure_daily_task_validation_check_column,
     ensure_daily_task_priority_column,
     ensure_daily_task_escalated_column,
+    ensure_daily_task_mail_subject_and_work_description_columns,
+    ensure_validation_check_external_id_column,
     ensure_daily_task_critical_incident_column,
     ensure_daily_task_checklist_process_columns,
+    ensure_daily_task_activity_log_retention,
     ensure_product_image_url_column,
     ensure_product_overview_visibility_column,
     ensure_ticketing_user_role_column,
@@ -46,8 +49,11 @@ ensure_daily_task_allotted_column()
 ensure_daily_task_validation_check_column()
 ensure_daily_task_priority_column()
 ensure_daily_task_escalated_column()
+ensure_daily_task_mail_subject_and_work_description_columns()
+ensure_validation_check_external_id_column()
 ensure_daily_task_critical_incident_column()
 ensure_daily_task_checklist_process_columns()
+ensure_daily_task_activity_log_retention()
 with Session(engine) as db:
     ensure_admin_user(db)
 

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import logging
 from datetime import date
+from functools import wraps
+from inspect import iscoroutinefunction, signature
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 from zipfile import BadZipFile
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -28,11 +31,15 @@ from models import (
     DailyTaskCustomChecklistSheet,
     DailyTaskChecklistProgress,
     DailyTaskDownload,
+    DailyTaskActivityLog,
     DailyTaskStatusLog,
+    DailyTaskWorkLog,
+    DailyTaskWorkLogAttachment,
     DailyTaskWorkbook,
     TicketingUser,
     ValidationCheck,
 )
+from routers.validation import _workbook_checks
 
 user_router = APIRouter(
     prefix="/daily-tasks",
@@ -54,11 +61,43 @@ MAX_CHECKLIST_DOCUMENT_BYTES = 10 * 1024 * 1024
 CHECKLIST_DOCUMENT_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-checklist-documents"
 TASK_DOWNLOAD_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-downloads"
 TASK_ATTACHMENT_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-attachments"
+TASK_WORK_LOG_DIR = Path(__file__).resolve().parent.parent / "private_uploads" / "daily-task-work-logs"
 MAX_TASK_DOWNLOAD_BYTES = 50 * 1024 * 1024
 MAX_TASK_ATTACHMENT_BYTES = 10 * 1024 * 1024
+logger = logging.getLogger(__name__)
 CHECKLIST_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
 TASK_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 TASK_ATTACHMENT_DIR.mkdir(parents=True, exist_ok=True)
+TASK_WORK_LOG_DIR.mkdir(parents=True, exist_ok=True)
+MINIMUM_DESCRIPTION_LETTERS = 50
+
+
+def _validate_minimum_letters(value: object, field_name: str) -> None:
+    letter_count = sum(character.isalpha() for character in value) if isinstance(value, str) else 0
+    if letter_count < MINIMUM_DESCRIPTION_LETTERS:
+        raise ValueError(f"{field_name} must contain at least {MINIMUM_DESCRIPTION_LETTERS} letters.")
+
+
+def _validate_task_detail_update(task: DailyTask, values: dict[str, object]) -> None:
+    updated_incident_flag = values.get("is_critical_incident")
+    is_critical_incident = (
+        task.is_critical_incident if updated_incident_flag is None else bool(updated_incident_flag)
+    )
+    if is_critical_incident:
+        field_name = "remarks"
+        label = "Incident details"
+    else:
+        field_name = "work_description"
+        label = "Work description"
+    incident_type_changed = (
+        updated_incident_flag is not None
+        and is_critical_incident != task.is_critical_incident
+    )
+    if field_name in values or incident_type_changed:
+        try:
+            _validate_minimum_letters(values.get(field_name, getattr(task, field_name)), label)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 class DailyTaskCreate(BaseModel):
@@ -66,6 +105,8 @@ class DailyTaskCreate(BaseModel):
     sr_id: str | None = Field(default=None, max_length=150)
     validation_check_id: int | None = None
     client_details: str | None = Field(default=None, max_length=5000)
+    mail_subject: str | None = Field(default=None, max_length=5000)
+    work_description: str | None = Field(default=None, max_length=10000)
     remarks: str = Field(min_length=1, max_length=10000)
     status: TaskStatus = "in_progress"
     priority: TaskPriority = "medium"
@@ -80,10 +121,18 @@ class DailyTaskCreate(BaseModel):
             raise ValueError("This field is required")
         return value
 
-    @field_validator("sr_id", "client_details")
+    @field_validator("sr_id", "client_details", "mail_subject", "work_description")
     @classmethod
     def trim_optional_fields(cls, value: str | None) -> str | None:
         return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def require_minimum_description(self) -> DailyTaskCreate:
+        if self.is_critical_incident:
+            _validate_minimum_letters(self.remarks, "Incident details")
+        else:
+            _validate_minimum_letters(self.work_description, "Work description")
+        return self
 
 
 class AdminDailyTaskCreate(DailyTaskCreate):
@@ -97,6 +146,8 @@ class DailyTaskUpdate(BaseModel):
     sr_id: str | None = Field(default=None, max_length=150)
     validation_check_id: int | None = None
     client_details: str | None = Field(default=None, max_length=5000)
+    mail_subject: str | None = Field(default=None, max_length=5000)
+    work_description: str | None = Field(default=None, max_length=10000)
     remarks: str | None = Field(default=None, min_length=1, max_length=10000)
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
@@ -110,7 +161,14 @@ class AdminDailyTaskUpdate(DailyTaskUpdate):
 
 
 class EscalateDailyTask(BaseModel):
-    assignee_id: int = Field(gt=0)
+    assignee_ids: list[int] = Field(min_length=1, max_length=100)
+
+    @field_validator("assignee_ids")
+    @classmethod
+    def require_positive_assignee_ids(cls, value: list[int]) -> list[int]:
+        if any(assignee_id <= 0 for assignee_id in value):
+            raise ValueError("Select valid engineers to escalate the task to")
+        return value
 
 
 class ChecklistProgressUpdate(BaseModel):
@@ -202,6 +260,11 @@ def _serialize_task(task: DailyTask, db: Session, viewer_id: int | None = None) 
     attachments = db.query(DailyTaskAttachment).filter(
         DailyTaskAttachment.task_id == task.id
     ).order_by(DailyTaskAttachment.uploaded_at, DailyTaskAttachment.id).all()
+    task_reference = task.sr_id
+    if validation_check:
+        task_reference = validation_check.validation_id or (
+            task.sr_id if task.sr_id != str(validation_check.id) else None
+        )
     return {
         "id": task.id,
         "user_id": user.id,
@@ -213,10 +276,12 @@ def _serialize_task(task: DailyTask, db: Session, viewer_id: int | None = None) 
         ],
         "can_edit": viewer_id is not None and any(assignee.id == viewer_id for assignee in assignees),
         "task": task.task,
-        "sr_id": str(task.validation_check_id) if task.validation_check_id is not None else task.sr_id,
+        "sr_id": task_reference,
         "validation_check_id": task.validation_check_id,
         "validation_check": _serialize_validation_check(validation_check) if validation_check else None,
         "client_details": task.client_details,
+        "mail_subject": task.mail_subject or task.client_details,
+        "work_description": task.work_description,
         "remarks": task.remarks,
         "status": task.status,
         "priority": task.priority,
@@ -236,6 +301,7 @@ def _serialize_task(task: DailyTask, db: Session, viewer_id: int | None = None) 
 def _serialize_validation_check(check: ValidationCheck) -> dict[str, object]:
     return {
         "id": check.id,
+        "validation_id": check.validation_id,
         "sheet_name": check.sheet_name,
         "category": check.category,
         "subcategory": check.subcategory,
@@ -257,12 +323,181 @@ def _serialize_task_attachment(attachment: DailyTaskAttachment) -> dict[str, obj
 
 def _serialize_task_status_log(log: DailyTaskStatusLog) -> dict[str, object]:
     return {
-        "id": log.id,
+        "id": f"status-{log.id}",
         "actor_name": log.actor_name,
+        "event_type": "status_changed",
+        "field_name": "Status",
+        "old_value": log.from_status,
+        "new_value": log.to_status,
         "from_status": log.from_status,
         "to_status": log.to_status,
         "changed_at": log.changed_at.isoformat(),
     }
+
+
+def _serialize_task_activity_log(log: DailyTaskActivityLog) -> dict[str, object]:
+    return {
+        "id": f"activity-{log.id}",
+        "actor_name": log.actor_name,
+        "event_type": log.event_type,
+        "field_name": log.field_name,
+        "old_value": log.old_value,
+        "new_value": log.new_value,
+        "changed_at": log.changed_at.isoformat(),
+    }
+
+
+def _serialize_task_work_log(log: DailyTaskWorkLog, db: Session) -> dict[str, object]:
+    attachments = db.query(DailyTaskWorkLogAttachment).filter(
+        DailyTaskWorkLogAttachment.work_log_id == log.id
+    ).order_by(DailyTaskWorkLogAttachment.id).all()
+    return {
+        "id": log.id,
+        "actor_name": log.actor_name,
+        "work_date": log.work_date.isoformat(),
+        "note": log.note,
+        "created_at": log.created_at.isoformat(),
+        "attachments": [
+            {
+                "id": attachment.id,
+                "filename": attachment.filename,
+                "content_type": attachment.content_type,
+                "file_size": attachment.file_size,
+                "uploaded_at": attachment.uploaded_at.isoformat(),
+            }
+            for attachment in attachments
+        ],
+    }
+
+
+def _task_work_logbook(task_id: int, db: Session) -> dict[str, object]:
+    logs = db.query(DailyTaskWorkLog).filter(
+        DailyTaskWorkLog.task_id == task_id
+    ).order_by(DailyTaskWorkLog.work_date.desc(), DailyTaskWorkLog.created_at.desc()).all()
+    return {"entries": [_serialize_task_work_log(log, db) for log in logs]}
+
+
+def _record_task_activity(
+    task: DailyTask | int,
+    actor_name: str,
+    event_type: str,
+    field_name: str | None,
+    old_value: object,
+    new_value: object,
+    db: Session,
+) -> None:
+    if old_value == new_value:
+        return
+    db.add(DailyTaskActivityLog(
+        task_id=task.id if isinstance(task, DailyTask) else task,
+        actor_name=actor_name,
+        event_type=event_type,
+        field_name=field_name,
+        old_value=None if old_value is None else str(old_value),
+        new_value=None if new_value is None else str(new_value),
+    ))
+
+
+def _record_task_operation_failure(
+    handler,
+    operation: str,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+    error: HTTPException | SQLAlchemyError,
+) -> None:
+    if isinstance(error, HTTPException):
+        if error.status_code not in {400, 404, 409, 413, 422} and error.status_code < 500:
+            return
+        detail = f"HTTP {error.status_code}: {error.detail}"
+        is_server_error = error.status_code >= 500
+    else:
+        detail = "Database operation failed."
+        is_server_error = True
+    arguments = signature(handler).bind_partial(*args, **kwargs).arguments
+    task_id = arguments.get("task_id")
+    db = arguments.get("db")
+    if not isinstance(db, Session):
+        return
+    try:
+        db.rollback()
+        user_id = arguments.get("user_id")
+        user = db.get(TicketingUser, user_id) if isinstance(user_id, int) else None
+        actor_name = user.display_name if user else "Admin"
+        if isinstance(task_id, int):
+            task = db.get(DailyTask, task_id)
+            if task:
+                _record_task_activity(task, actor_name, "operation_failed", operation, None, detail, db)
+            elif is_server_error:
+                _record_task_activity(task_id, actor_name, "operation_failed", operation, None, detail, db)
+        elif operation == "Upload validation report":
+            for task in db.query(DailyTask).all():
+                _record_task_activity(task, actor_name, "operation_failed", operation, None, detail, db)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Could not save failed task-operation activity")
+
+
+def _audit_task_failures(operation: str):
+    def decorate(handler):
+        if iscoroutinefunction(handler):
+            @wraps(handler)
+            async def async_wrapper(*args, **kwargs):
+                try:
+                    return await handler(*args, **kwargs)
+                except HTTPException as error:
+                    _record_task_operation_failure(handler, operation, args, kwargs, error)
+                    raise
+                except SQLAlchemyError as error:
+                    _record_task_operation_failure(handler, operation, args, kwargs, error)
+                    raise
+
+            return async_wrapper
+
+        @wraps(handler)
+        def sync_wrapper(*args, **kwargs):
+            try:
+                return handler(*args, **kwargs)
+            except HTTPException as error:
+                _record_task_operation_failure(handler, operation, args, kwargs, error)
+                raise
+            except SQLAlchemyError as error:
+                _record_task_operation_failure(handler, operation, args, kwargs, error)
+                raise
+
+        return sync_wrapper
+
+    return decorate
+
+
+def _record_task_field_updates(
+    task: DailyTask,
+    old_values: dict[str, object],
+    actor_name: str,
+    db: Session,
+) -> None:
+    field_labels = {
+        "task": "Task name",
+        "sr_id": "SR-ID / Validation ID",
+        "validation_check_id": "Validation check",
+        "client_details": "Client details",
+        "mail_subject": "Mail subject",
+        "work_description": "Work description",
+        "remarks": "Remarks",
+        "priority": "Priority",
+        "is_critical_incident": "Critical incident",
+        "task_date": "Assigned date",
+    }
+    for field, label in field_labels.items():
+        old_value = old_values.get(field)
+        new_value = getattr(task, field)
+        if isinstance(old_value, bool):
+            old_value = "Yes" if old_value else "No"
+        if isinstance(new_value, bool):
+            new_value = "Yes" if new_value else "No"
+        _record_task_activity(
+            task, actor_name, "task_updated", label, old_value, new_value, db
+        )
 
 
 def _record_task_status_change(
@@ -274,20 +509,50 @@ def _record_task_status_change(
     if task.status == old_status:
         return
     user = db.get(TicketingUser, user_id) if user_id is not None else None
+    actor_name = user.display_name if user else "Admin"
     db.add(DailyTaskStatusLog(
         task_id=task.id,
         user_id=user_id,
-        actor_name=user.display_name if user else "Admin",
+        actor_name=actor_name,
         from_status=old_status,
         to_status=task.status,
     ))
+    if task.status == "blocked":
+        _record_task_activity(
+            task,
+            actor_name,
+            "blocker_reported",
+            "Blocker details",
+            None,
+            task.remarks or "No blocker details provided",
+            db,
+        )
+    elif old_status == "blocked":
+        _record_task_activity(
+            task,
+            actor_name,
+            "blocker_resolved",
+            "Blocker",
+            "Blocked",
+            task.status.replace("_", " ").title(),
+            db,
+        )
 
 
 def _task_status_logbook(task_id: int, db: Session) -> dict[str, object]:
-    entries = db.query(DailyTaskStatusLog).filter(
+    status_logs = db.query(DailyTaskStatusLog).filter(
         DailyTaskStatusLog.task_id == task_id
-    ).order_by(DailyTaskStatusLog.changed_at.desc(), DailyTaskStatusLog.id.desc()).all()
-    return {"entries": [_serialize_task_status_log(entry) for entry in entries]}
+    ).all()
+    activity_logs = db.query(DailyTaskActivityLog).filter(
+        DailyTaskActivityLog.task_id == task_id
+    ).all()
+    entries = [
+        _serialize_task_status_log(entry) for entry in status_logs
+    ] + [
+        _serialize_task_activity_log(entry) for entry in activity_logs
+    ]
+    entries.sort(key=lambda entry: (entry["changed_at"], entry["id"]), reverse=True)
+    return {"entries": entries}
 
 
 def _task_user(db: Session, user_id: int, engineer_only: bool = True) -> TicketingUser:
@@ -338,12 +603,23 @@ def _validate_task_validation_id(validation_check_id: int | None, db: Session) -
         raise HTTPException(status_code=422, detail="Validation ID does not exist")
 
 
-def _normalize_task_reference(values: dict[str, object], task: DailyTask | None = None) -> None:
+def _normalize_task_reference(
+    values: dict[str, object],
+    db: Session,
+    task: DailyTask | None = None,
+) -> None:
     validation_check_id = values.get("validation_check_id")
     if validation_check_id is not None:
-        values["sr_id"] = str(validation_check_id)
+        validation_check = db.get(ValidationCheck, validation_check_id)
+        if not validation_check:
+            raise HTTPException(status_code=422, detail="Validation ID does not exist")
+        values["sr_id"] = validation_check.validation_id or values.get("sr_id")
     elif task and "validation_check_id" not in values and task.validation_check_id is not None:
-        values["sr_id"] = str(task.validation_check_id)
+        validation_check = db.get(ValidationCheck, task.validation_check_id)
+        if validation_check:
+            values["sr_id"] = validation_check.validation_id or (
+                task.sr_id if task.sr_id != str(validation_check.id) else None
+            )
 
 
 def _apply_updates(task: DailyTask, values: dict[str, object]) -> None:
@@ -472,12 +748,18 @@ def _task_checklist(
         documents_by_item.setdefault(document.checklist_item_id, []).append(document)
     master_items = [item for item in items if item.sheet_name.casefold() == "master checklist"]
     master_custom_items = [item for item in custom_items if item.sheet_name.casefold() == "master checklist"]
+    validation_check = db.get(ValidationCheck, task.validation_check_id) if task.validation_check_id else None
+    task_reference = task.sr_id
+    if validation_check:
+        task_reference = validation_check.validation_id or (
+            task.sr_id if task.sr_id != str(validation_check.id) else None
+        )
     return {
         "workbook": {"id": workbook.id, "filename": workbook.filename, "uploaded_at": workbook.uploaded_at.isoformat()},
         "task": {
             "id": task.id,
             "task": task.task,
-            "sr_id": task.sr_id,
+            "sr_id": task_reference,
             "status": task.status,
             "user_id": task.user_id,
             "can_edit": viewer_id is not None and (
@@ -551,6 +833,7 @@ async def _save_checklist_document(
     task: DailyTask,
     item_id: int,
     file: UploadFile,
+    actor_name: str,
     db: Session,
 ) -> dict[str, object]:
     filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
@@ -581,6 +864,9 @@ async def _save_checklist_document(
     )
     try:
         db.add(document)
+        _record_task_activity(
+            task, actor_name, "checklist_document_uploaded", "Validation document", None, filename, db
+        )
         db.commit()
         db.refresh(document)
     except SQLAlchemyError as error:
@@ -622,6 +908,7 @@ def _checklist_document_response(document: DailyTaskChecklistDocument) -> FileRe
 async def _save_task_attachment(
     task: DailyTask,
     file: UploadFile,
+    actor_name: str,
     db: Session,
 ) -> dict[str, object]:
     filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
@@ -651,6 +938,9 @@ async def _save_task_attachment(
     )
     try:
         db.add(attachment)
+        _record_task_activity(
+            task, actor_name, "attachment_uploaded", "Task attachment", None, filename, db
+        )
         db.commit()
         db.refresh(attachment)
     except SQLAlchemyError as error:
@@ -674,6 +964,142 @@ def _task_attachment_response(attachment: DailyTaskAttachment) -> FileResponse:
     path = TASK_ATTACHMENT_DIR / attachment.stored_filename
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Task attachment file not found")
+    return FileResponse(
+        path,
+        media_type=attachment.content_type,
+        filename=attachment.filename,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _task_work_log_attachment_type(extension: str, contents: bytes) -> str | None:
+    if extension in {".txt", ".sh", ".log", ".md", ".csv", ".json"}:
+        try:
+            text = contents.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        if "\x00" in text:
+            return None
+        return "application/json" if extension == ".json" else "text/csv" if extension == ".csv" else "text/plain"
+    return _document_content_type(extension, contents)
+
+
+async def _create_task_work_log(
+    task: DailyTask,
+    actor: TicketingUser,
+    work_date: date,
+    note: str,
+    files: list[UploadFile],
+    db: Session,
+) -> dict[str, object]:
+    cleaned_note = note.strip()
+    if len(cleaned_note) > 10000:
+        raise HTTPException(status_code=422, detail="A work log note must be 10,000 characters or fewer")
+    if work_date > date.today():
+        raise HTTPException(status_code=422, detail="A work log date cannot be in the future")
+    if len(files) > 10:
+        raise HTTPException(status_code=422, detail="Attach no more than 10 files to a work log")
+
+    prepared_files: list[tuple[str, str, bytes]] = []
+    for file in files:
+        filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+        extension = Path(filename).suffix.casefold()
+        if not filename or len(filename) > 255:
+            raise HTTPException(status_code=400, detail="Choose a file with a valid name")
+        contents = await file.read(MAX_TASK_ATTACHMENT_BYTES + 1)
+        if len(contents) > MAX_TASK_ATTACHMENT_BYTES:
+            raise HTTPException(status_code=413, detail="Logbook attachments must be 10 MB or smaller")
+        content_type = _task_work_log_attachment_type(extension, contents)
+        if content_type is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Upload a valid text, shell script, PDF, or image file",
+            )
+        prepared_files.append((filename, content_type, contents))
+
+    if not cleaned_note and not prepared_files:
+        raise HTTPException(status_code=422, detail="Add a note or attach at least one file")
+
+    stored_files: list[tuple[str, str, str, bytes]] = []
+    current_path: Path | None = None
+    try:
+        for filename, content_type, contents in prepared_files:
+            extension = Path(filename).suffix.casefold()
+            stored_filename = f"{uuid4().hex}{extension}"
+            current_path = TASK_WORK_LOG_DIR / stored_filename
+            current_path.write_bytes(contents)
+            stored_files.append((filename, stored_filename, content_type, contents))
+            current_path = None
+    except OSError as error:
+        if current_path:
+            current_path.unlink(missing_ok=True)
+        for _, stored_filename, _, _ in stored_files:
+            (TASK_WORK_LOG_DIR / stored_filename).unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Unable to store work log attachments") from error
+
+    work_log = DailyTaskWorkLog(
+        task_id=task.id,
+        user_id=actor.id,
+        actor_name=actor.display_name,
+        work_date=work_date,
+        note=cleaned_note,
+    )
+    try:
+        db.add(work_log)
+        db.flush()
+        db.add_all(
+            DailyTaskWorkLogAttachment(
+                work_log_id=work_log.id,
+                filename=filename,
+                stored_filename=stored_filename,
+                content_type=content_type,
+                file_size=len(contents),
+            )
+            for filename, stored_filename, content_type, contents in stored_files
+        )
+        _record_task_activity(
+            task,
+            actor.display_name,
+            "work_log_added",
+            "Daily work log",
+            None,
+            cleaned_note or ", ".join(filename for filename, _, _, _ in stored_files),
+            db,
+        )
+        db.commit()
+        db.refresh(work_log)
+    except SQLAlchemyError as error:
+        db.rollback()
+        for _, stored_filename, _, _ in stored_files:
+            (TASK_WORK_LOG_DIR / stored_filename).unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Unable to save the work log") from error
+    return _serialize_task_work_log(work_log, db)
+
+
+def _task_work_log_attachment_or_404(
+    task_id: int,
+    work_log_id: int,
+    attachment_id: int,
+    db: Session,
+) -> DailyTaskWorkLogAttachment:
+    attachment = db.query(DailyTaskWorkLogAttachment).join(
+        DailyTaskWorkLog,
+        DailyTaskWorkLog.id == DailyTaskWorkLogAttachment.work_log_id,
+    ).filter(
+        DailyTaskWorkLog.task_id == task_id,
+        DailyTaskWorkLog.id == work_log_id,
+        DailyTaskWorkLogAttachment.id == attachment_id,
+    ).first()
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Work log attachment not found")
+    return attachment
+
+
+def _task_work_log_attachment_response(attachment: DailyTaskWorkLogAttachment) -> FileResponse:
+    path = TASK_WORK_LOG_DIR / attachment.stored_filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Work log attachment file not found")
     return FileResponse(
         path,
         media_type=attachment.content_type,
@@ -730,6 +1156,7 @@ async def _save_task_download_file(
     except OSError as error:
         raise HTTPException(status_code=500, detail="Unable to store the download file") from error
 
+    old_filename = download.filename
     old_path = TASK_DOWNLOAD_DIR / download.stored_filename if download.stored_filename else None
     download.filename = filename
     download.stored_filename = stored_filename
@@ -738,6 +1165,11 @@ async def _save_task_download_file(
     download.size = f"{len(contents) / (1024 * 1024):.1f} MB" if len(contents) >= 1024 * 1024 else f"{len(contents) / 1024:.1f} KB"
     download.release_date = date.today().isoformat()
     try:
+        task = db.get(DailyTask, download.task_id)
+        if task:
+            _record_task_activity(
+                task, "Admin", "validation_download_uploaded", "Download file", old_filename or None, filename, db
+            )
         db.commit()
         db.refresh(download)
     except SQLAlchemyError as error:
@@ -805,6 +1237,45 @@ def _parse_shared_workbook(contents: bytes) -> list[dict[str, object]]:
     return items
 
 
+def _sync_validation_checks(imported_checks: list[dict[str, object]], db: Session) -> None:
+    existing_checks = db.query(ValidationCheck).all()
+    by_external_id: dict[str, list[ValidationCheck]] = {}
+    by_content: dict[tuple[str, str, str, str], list[ValidationCheck]] = {}
+    for check in existing_checks:
+        if check.validation_id:
+            by_external_id.setdefault(check.validation_id, []).append(check)
+        key = (check.sheet_name, check.category, check.subcategory, check.test_item)
+        by_content.setdefault(key, []).append(check)
+
+    matched_ids: set[int] = set()
+
+    def take_unmatched(matches: list[ValidationCheck]) -> ValidationCheck | None:
+        while matches:
+            candidate = matches.pop(0)
+            if candidate.id not in matched_ids:
+                matched_ids.add(candidate.id)
+                return candidate
+        return None
+
+    for values in imported_checks:
+        external_id = values.get("validation_id")
+        key = (
+            str(values["sheet_name"]),
+            str(values["category"]),
+            str(values["subcategory"]),
+            str(values["test_item"]),
+        )
+        matches = by_external_id.get(str(external_id), []) if external_id else []
+        check = take_unmatched(matches)
+        if check is None:
+            check = take_unmatched(by_content.get(key, []))
+        if check is None:
+            db.add(ValidationCheck(**values))
+            continue
+        for field, value in values.items():
+            setattr(check, field, value)
+
+
 def _read_upload_filename(filename: str | None) -> str:
     return (filename or "daily-task-checklist.xlsx").replace("\\", "/").split("/")[-1][:255]
 
@@ -856,7 +1327,7 @@ def create_my_daily_task(
     _validate_task_validation_id(body.validation_check_id, db)
     workbook = _active_workbook(db)
     values = body.model_dump()
-    _normalize_task_reference(values)
+    _normalize_task_reference(values, db)
     task = DailyTask(
         user_id=user.id,
         checklist_workbook_id=workbook.id if workbook else None,
@@ -865,12 +1336,15 @@ def create_my_daily_task(
     db.add(task)
     db.flush()
     db.add(DailyTaskAssignee(task_id=task.id, user_id=user.id))
+    _record_task_activity(task, user.display_name, "task_created", "Task name", None, task.task, db)
+    _record_task_activity(task, user.display_name, "task_created", "Remarks", None, task.remarks, db)
     db.commit()
     db.refresh(task)
     return _serialize_task(task, db, user.id)
 
 
 @user_router.post("/{task_id}/escalate")
+@_audit_task_failures("Escalate task")
 def escalate_my_daily_task(
     task_id: int,
     body: EscalateDailyTask,
@@ -879,28 +1353,45 @@ def escalate_my_daily_task(
 ):
     user = _task_user(db, user_id)
     task = _task_for_user(db, task_id, user.id, editable=True)
-    assignee = _task_user(db, body.assignee_id)
-    if assignee.id == user.id:
+    assignees = [
+        _task_user(db, assignee_id)
+        for assignee_id in dict.fromkeys(body.assignee_ids)
+    ]
+    if any(assignee.id == user.id for assignee in assignees):
         raise HTTPException(status_code=422, detail="Choose a different engineer to escalate the task to")
-    existing = db.query(DailyTaskAssignee.id).filter(
-        DailyTaskAssignee.task_id == task.id,
-        DailyTaskAssignee.user_id == assignee.id,
-    ).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="This engineer is already assigned to the task")
+    requested_ids = [assignee.id for assignee in assignees]
+    existing_ids = {
+        row[0]
+        for row in db.query(DailyTaskAssignee.user_id).filter(
+            DailyTaskAssignee.task_id == task.id,
+            DailyTaskAssignee.user_id.in_(requested_ids),
+        ).all()
+    }
+    if existing_ids:
+        raise HTTPException(status_code=409, detail="One or more selected engineers are already assigned to the task")
     current_assignees = db.query(DailyTaskAssignee.user_id).filter(
         DailyTaskAssignee.task_id == task.id,
     ).all()
     if not current_assignees:
         db.add(DailyTaskAssignee(task_id=task.id, user_id=task.user_id))
-    db.add(DailyTaskAssignee(task_id=task.id, user_id=assignee.id))
+    db.add_all(DailyTaskAssignee(task_id=task.id, user_id=assignee.id) for assignee in assignees)
     task.is_escalated = True
+    _record_task_activity(
+        task,
+        user.display_name,
+        "task_escalated",
+        "Escalated to",
+        None,
+        ", ".join(assignee.display_name for assignee in assignees),
+        db,
+    )
     db.commit()
     db.refresh(task)
     return _serialize_task(task, db, user.id)
 
 
 @user_router.patch("/{task_id}")
+@_audit_task_failures("Update task")
 def update_my_daily_task(
     task_id: int,
     body: DailyTaskUpdate,
@@ -911,9 +1402,18 @@ def update_my_daily_task(
     task = _task_for_user(db, task_id, user.id, editable=True)
     values = body.model_dump(exclude_unset=True)
     _validate_task_validation_id(values.get("validation_check_id"), db)
-    _normalize_task_reference(values, task)
+    _normalize_task_reference(values, db, task)
+    _validate_task_detail_update(task, values)
+    old_values = {
+        field: getattr(task, field)
+        for field in (
+            "task", "sr_id", "validation_check_id", "client_details", "mail_subject",
+            "work_description", "remarks", "priority", "is_critical_incident", "task_date",
+        )
+    }
     old_status = task.status
     _apply_updates(task, values)
+    _record_task_field_updates(task, old_values, user.display_name, db)
     _record_task_status_change(task, old_status, user.id, db)
     db.commit()
     db.refresh(task)
@@ -931,7 +1431,49 @@ def get_my_task_status_logbook(
     return _task_status_logbook(task_id, db)
 
 
+@user_router.get("/{task_id}/work-logbook")
+def get_my_task_work_logbook(
+    task_id: int,
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = _task_user(db, user_id, engineer_only=False)
+    _task_for_user(db, task_id, user.id)
+    return _task_work_logbook(task_id, db)
+
+
+@user_router.post("/{task_id}/work-logbook", status_code=201)
+@_audit_task_failures("Add daily work log")
+async def add_my_task_work_log(
+    task_id: int,
+    work_date: date = Form(...),
+    note: str = Form(""),
+    files: list[UploadFile] = File(default=[]),
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = _task_user(db, user_id, engineer_only=False)
+    task = _task_for_user(db, task_id, user.id, editable=True)
+    return await _create_task_work_log(task, user, work_date, note, files, db)
+
+
+@user_router.get("/{task_id}/work-logbook/{work_log_id}/attachments/{attachment_id}")
+@_audit_task_failures("Open work log attachment")
+def get_my_task_work_log_attachment(
+    task_id: int,
+    work_log_id: int,
+    attachment_id: int,
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = _task_user(db, user_id, engineer_only=False)
+    _task_for_user(db, task_id, user.id)
+    attachment = _task_work_log_attachment_or_404(task_id, work_log_id, attachment_id, db)
+    return _task_work_log_attachment_response(attachment)
+
+
 @user_router.post("/{task_id}/attachments", status_code=201)
+@_audit_task_failures("Upload task attachment")
 async def upload_my_task_attachment(
     task_id: int,
     file: UploadFile = File(...),
@@ -940,10 +1482,11 @@ async def upload_my_task_attachment(
 ):
     user = _task_user(db, user_id, engineer_only=False)
     task = _task_for_user(db, task_id, user.id, editable=True)
-    return await _save_task_attachment(task, file, db)
+    return await _save_task_attachment(task, file, user.display_name, db)
 
 
 @user_router.get("/{task_id}/attachments/{attachment_id}")
+@_audit_task_failures("Review task attachment")
 def get_my_task_attachment(
     task_id: int,
     attachment_id: int,
@@ -951,11 +1494,18 @@ def get_my_task_attachment(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    _task_for_user(db, task_id, user.id)
-    return _task_attachment_response(_task_attachment_or_404(task_id, attachment_id, db))
+    task = _task_for_user(db, task_id, user.id)
+    attachment = _task_attachment_or_404(task_id, attachment_id, db)
+    response = _task_attachment_response(attachment)
+    _record_task_activity(
+        task, user.display_name, "attachment_viewed", "Task attachment", None, attachment.filename, db
+    )
+    db.commit()
+    return response
 
 
 @user_router.delete("/{task_id}/attachments/{attachment_id}")
+@_audit_task_failures("Delete task attachment")
 def delete_my_task_attachment(
     task_id: int,
     attachment_id: int,
@@ -963,9 +1513,12 @@ def delete_my_task_attachment(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    _task_for_user(db, task_id, user.id, editable=True)
+    task = _task_for_user(db, task_id, user.id, editable=True)
     attachment = _task_attachment_or_404(task_id, attachment_id, db)
     path = TASK_ATTACHMENT_DIR / attachment.stored_filename
+    _record_task_activity(
+        task, user.display_name, "attachment_deleted", "Task attachment", attachment.filename, None, db
+    )
     db.delete(attachment)
     db.commit()
     try:
@@ -976,6 +1529,7 @@ def delete_my_task_attachment(
 
 
 @user_router.get("/{task_id}/checklist")
+@_audit_task_failures("Open validation report")
 def get_my_task_checklist(
     task_id: int,
     user_id: int = Depends(require_ticketing_auth),
@@ -984,10 +1538,21 @@ def get_my_task_checklist(
     user = _task_user(db, user_id, engineer_only=False)
     task = _task_for_user(db, task_id, user.id)
     workbook = _workbook_for_task(task, db)
+    _record_task_activity(
+        task,
+        user.display_name,
+        "validation_report_viewed",
+        "Validation report",
+        None,
+        workbook.filename,
+        db,
+    )
+    db.commit()
     return _task_checklist(task, workbook, db, user.id)
 
 
 @user_router.get("/{task_id}/checklist/downloads/{download_id}")
+@_audit_task_failures("Download validation file")
 def get_my_task_download(
     task_id: int,
     download_id: int,
@@ -995,11 +1560,24 @@ def get_my_task_download(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    _task_for_user(db, task_id, user.id)
-    return _task_download_response(_task_download_or_404(task_id, download_id, db))
+    task = _task_for_user(db, task_id, user.id)
+    download = _task_download_or_404(task_id, download_id, db)
+    response = _task_download_response(download)
+    _record_task_activity(
+        task,
+        user.display_name,
+        "validation_download_viewed",
+        "Validation download",
+        None,
+        f"{download.section} / {download.title}".strip(" /"),
+        db,
+    )
+    db.commit()
+    return response
 
 
 @user_router.patch("/{task_id}/checklist/{item_id}")
+@_audit_task_failures("Update validation checklist")
 def update_my_task_checklist_item(
     task_id: int,
     item_id: int,
@@ -1017,11 +1595,30 @@ def update_my_task_checklist_item(
         ).first()
         if not item:
             raise HTTPException(status_code=404, detail="Checklist item not found for this task")
+        old_values = {
+            "result": item.result,
+            "remarks": item.remarks,
+            "process": item.process,
+        }
         item.is_done = body.result == "Completed"
         item.result = body.result
         item.remarks = body.remarks.strip() if body.remarks and body.remarks.strip() else None
         if "process" in body.model_fields_set:
             item.process = body.process.strip() if body.process and body.process.strip() else None
+        for field, label in (
+            ("result", "Result"),
+            ("remarks", "Remarks"),
+            ("process", "Process"),
+        ):
+            _record_task_activity(
+                task,
+                user.display_name,
+                "checklist_updated",
+                f"{item.test_item} · {label}",
+                old_values[field],
+                getattr(item, field),
+                db,
+            )
         db.commit()
         db.refresh(item)
         db.refresh(task)
@@ -1046,6 +1643,11 @@ def update_my_task_checklist_item(
         DailyTaskChecklistProgress.task_id == task.id,
         DailyTaskChecklistProgress.checklist_item_id == item.id,
     ).first()
+    old_values = {
+        "result": progress.result if progress else "Pending",
+        "remarks": progress.remarks if progress else None,
+        "process": progress.process if progress else None,
+    }
     if not progress:
         progress = DailyTaskChecklistProgress(task_id=task.id, checklist_item_id=item.id)
         db.add(progress)
@@ -1054,6 +1656,20 @@ def update_my_task_checklist_item(
     progress.remarks = body.remarks.strip() if body.remarks and body.remarks.strip() else None
     if "process" in body.model_fields_set:
         progress.process = body.process.strip() if body.process and body.process.strip() else None
+    for field, label in (
+        ("result", "Result"),
+        ("remarks", "Remarks"),
+        ("process", "Process"),
+    ):
+        _record_task_activity(
+            task,
+            user.display_name,
+            "checklist_updated",
+            f"{item.test_item} · {label}",
+            old_values[field],
+            getattr(progress, field),
+            db,
+        )
     db.flush()
     db.commit()
     db.refresh(task)
@@ -1072,6 +1688,7 @@ def update_my_task_checklist_item(
 
 
 @user_router.post("/{task_id}/checklist/{item_id}/documents", status_code=201)
+@_audit_task_failures("Upload validation document")
 async def upload_my_checklist_document(
     task_id: int,
     item_id: int,
@@ -1082,10 +1699,11 @@ async def upload_my_checklist_document(
     user = _task_user(db, user_id, engineer_only=False)
     task = _task_for_user(db, task_id, user.id, editable=True)
     _validate_checklist_item(task, item_id, db)
-    return await _save_checklist_document(task, item_id, file, db)
+    return await _save_checklist_document(task, item_id, file, user.display_name, db)
 
 
 @user_router.get("/{task_id}/checklist/{item_id}/documents/{document_id}")
+@_audit_task_failures("Review validation document")
 def get_my_checklist_document(
     task_id: int,
     item_id: int,
@@ -1094,12 +1712,24 @@ def get_my_checklist_document(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    _task_for_user(db, task_id, user.id)
+    task = _task_for_user(db, task_id, user.id)
     document = _get_checklist_document(task_id, item_id, document_id, db)
-    return _checklist_document_response(document)
+    response = _checklist_document_response(document)
+    _record_task_activity(
+        task,
+        user.display_name,
+        "checklist_document_viewed",
+        "Validation document",
+        None,
+        document.filename,
+        db,
+    )
+    db.commit()
+    return response
 
 
 @user_router.delete("/{task_id}/checklist/{item_id}/documents/{document_id}")
+@_audit_task_failures("Delete validation document")
 def delete_my_checklist_document(
     task_id: int,
     item_id: int,
@@ -1108,9 +1738,12 @@ def delete_my_checklist_document(
     db: Session = Depends(get_db),
 ):
     user = _task_user(db, user_id, engineer_only=False)
-    _task_for_user(db, task_id, user.id, editable=True)
+    task = _task_for_user(db, task_id, user.id, editable=True)
     document = _get_checklist_document(task_id, item_id, document_id, db)
     path = CHECKLIST_DOCUMENT_DIR / document.stored_filename
+    _record_task_activity(
+        task, user.display_name, "checklist_document_deleted", "Validation document", document.filename, None, db
+    )
     db.delete(document)
     db.commit()
     try:
@@ -1121,6 +1754,7 @@ def delete_my_checklist_document(
 
 
 @user_router.post("/{task_id}/checklist/sheets", status_code=201)
+@_audit_task_failures("Add checklist worksheet")
 def add_my_task_checklist_sheet(
     task_id: int,
     body: ChecklistSheetCreate,
@@ -1133,6 +1767,7 @@ def add_my_task_checklist_sheet(
 
 
 @user_router.post("/{task_id}/checklist/items", status_code=201)
+@_audit_task_failures("Add validation checklist item")
 def add_my_task_checklist_item(
     task_id: int,
     body: ChecklistItemCreate,
@@ -1158,6 +1793,15 @@ def add_my_task_checklist_item(
         ).count() + 1,
     )
     db.add(item)
+    _record_task_activity(
+        task,
+        user.display_name,
+        "checklist_item_added",
+        "Validation checklist item",
+        None,
+        item.test_item,
+        db,
+    )
     db.commit()
     db.refresh(item)
     return {"item": _serialize_custom_checklist_item(item)}
@@ -1189,15 +1833,26 @@ def list_daily_tasks_for_admin(db: Session = Depends(get_db)):
 
 
 @admin_router.get("/tasks/{task_id}/attachments/{attachment_id}")
+@_audit_task_failures("Admin review task attachment")
 def get_task_attachment_for_admin(
     task_id: int,
     attachment_id: int,
     db: Session = Depends(get_db),
 ):
-    return _task_attachment_response(_task_attachment_or_404(task_id, attachment_id, db))
+    task = db.get(DailyTask, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Daily task not found")
+    attachment = _task_attachment_or_404(task_id, attachment_id, db)
+    response = _task_attachment_response(attachment)
+    _record_task_activity(
+        task, "Admin", "attachment_viewed", "Task attachment", None, attachment.filename, db
+    )
+    db.commit()
+    return response
 
 
 @admin_router.post("/tasks/{task_id}/attachments", status_code=201)
+@_audit_task_failures("Admin upload task attachment")
 async def upload_task_attachment_for_admin(
     task_id: int,
     file: UploadFile = File(...),
@@ -1206,7 +1861,7 @@ async def upload_task_attachment_for_admin(
     task = db.query(DailyTask).filter(DailyTask.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Daily task not found")
-    return await _save_task_attachment(task, file, db)
+    return await _save_task_attachment(task, file, "Admin", db)
 
 
 def _serialize_workbook(workbook: DailyTaskWorkbook | None, db: Session) -> dict[str, object] | None:
@@ -1223,6 +1878,7 @@ def _serialize_workbook(workbook: DailyTaskWorkbook | None, db: Session) -> dict
 
 
 @admin_router.post("/checklist-workbook")
+@_audit_task_failures("Upload validation report")
 async def upload_shared_daily_task_checklist(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -1233,8 +1889,11 @@ async def upload_shared_daily_task_checklist(
     if len(contents) > MAX_WORKBOOK_BYTES:
         raise HTTPException(status_code=413, detail="Workbook must be smaller than 10 MB")
     items = _parse_shared_workbook(contents)
+    validation_checks = _workbook_checks(contents)
     try:
+        _sync_validation_checks(validation_checks, db)
         current = _active_workbook(db)
+        old_filename = current.filename if current else None
         if current:
             current.is_active = False
         workbook = DailyTaskWorkbook(filename=_read_upload_filename(file.filename), is_active=True)
@@ -1243,6 +1902,16 @@ async def upload_shared_daily_task_checklist(
         db.add_all(DailyTaskChecklistItem(workbook_id=workbook.id, **item) for item in items)
         sheet_names = list(dict.fromkeys(item["sheet_name"] for item in items))
         db.add_all(DailyTaskChecklistSheet(workbook_id=workbook.id, sheet_name=name) for name in sheet_names)
+        for task in db.query(DailyTask).all():
+            _record_task_activity(
+                task,
+                "Admin",
+                "validation_report_updated",
+                "Validation report",
+                old_filename,
+                f"{workbook.filename} ({len(items)} checklist rows)",
+                db,
+            )
         db.commit()
         db.refresh(workbook)
     except Exception:
@@ -1252,6 +1921,7 @@ async def upload_shared_daily_task_checklist(
 
 
 @admin_router.post("/tasks/{task_id}/checklist/sheets", status_code=201)
+@_audit_task_failures("Admin add checklist worksheet")
 def add_shared_task_checklist_sheet(task_id: int, body: ChecklistSheetCreate, db: Session = Depends(get_db)):
     if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
         raise HTTPException(status_code=404, detail="Daily task not found")
@@ -1259,6 +1929,7 @@ def add_shared_task_checklist_sheet(task_id: int, body: ChecklistSheetCreate, db
 
 
 @admin_router.post("/tasks/{task_id}/checklist/items", status_code=201)
+@_audit_task_failures("Admin add validation checklist item")
 def add_shared_task_checklist_item(task_id: int, body: ChecklistItemCreate, db: Session = Depends(get_db)):
     task, workbook = _task_with_workbook(task_id, db)
     if body.sheet_name.casefold() != "master checklist":
@@ -1282,6 +1953,15 @@ def add_shared_task_checklist_item(task_id: int, body: ChecklistItemCreate, db: 
             ).count() + 1,
         )
         db.add(custom_item)
+        _record_task_activity(
+            task,
+            "Admin",
+            "checklist_item_added",
+            "Validation checklist item",
+            None,
+            custom_item.test_item,
+            db,
+        )
         db.commit()
         db.refresh(custom_item)
         return {"item": _serialize_custom_checklist_item(custom_item)}
@@ -1306,40 +1986,85 @@ def add_shared_task_checklist_item(task_id: int, body: ChecklistItemCreate, db: 
         ).count() + 1,
     )
     db.add(item)
+    _record_task_activity(
+        task,
+        "Admin",
+        "checklist_item_added",
+        "Validation checklist item",
+        None,
+        item.test_item,
+        db,
+    )
     db.commit()
     db.refresh(item)
     return {"item": _serialize_checklist_item(item, None)}
 
 
 @admin_router.get("/tasks/{task_id}/checklist")
+@_audit_task_failures("Admin open validation report")
 def get_task_checklist_for_admin(task_id: int, db: Session = Depends(get_db)):
     task, workbook = _task_with_workbook(task_id, db)
     if not db.get(TicketingUser, task.user_id):
         raise HTTPException(status_code=404, detail="Task owner not found")
+    _record_task_activity(
+        task,
+        "Admin",
+        "validation_report_viewed",
+        "Validation report",
+        None,
+        workbook.filename,
+        db,
+    )
+    db.commit()
     return _task_checklist(task, workbook, db)
 
 
 @admin_router.get("/{task_id}/logbook")
 def get_admin_task_status_logbook(task_id: int, db: Session = Depends(get_db)):
-    if not db.query(DailyTask.id).filter(DailyTask.id == task_id).first():
-        raise HTTPException(status_code=404, detail="Daily task not found")
     return _task_status_logbook(task_id, db)
 
 
+@admin_router.get("/{task_id}/work-logbook")
+def get_admin_task_work_logbook(task_id: int, db: Session = Depends(get_db)):
+    if not db.get(DailyTask, task_id):
+        raise HTTPException(status_code=404, detail="Daily task not found")
+    return _task_work_logbook(task_id, db)
+
+
+@admin_router.get("/{task_id}/work-logbook/{work_log_id}/attachments/{attachment_id}")
+@_audit_task_failures("Admin open work log attachment")
+def get_admin_task_work_log_attachment(
+    task_id: int,
+    work_log_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+):
+    attachment = _task_work_log_attachment_or_404(task_id, work_log_id, attachment_id, db)
+    return _task_work_log_attachment_response(attachment)
+
+
 @admin_router.get("/tasks/{task_id}/checklist/{item_id}/documents/{document_id}")
+@_audit_task_failures("Admin review validation document")
 def get_checklist_document_for_admin(
     task_id: int,
     item_id: int,
     document_id: int,
     db: Session = Depends(get_db),
 ):
-    if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
+    task = db.query(DailyTask).filter(DailyTask.id == task_id).first()
+    if not task:
         raise HTTPException(status_code=404, detail="Daily task not found")
     document = _get_checklist_document(task_id, item_id, document_id, db)
-    return _checklist_document_response(document)
+    response = _checklist_document_response(document)
+    _record_task_activity(
+        task, "Admin", "checklist_document_viewed", "Validation document", None, document.filename, db
+    )
+    db.commit()
+    return response
 
 
 @admin_router.get("/tasks/{task_id}/downloads/{download_id}/file")
+@_audit_task_failures("Admin download validation file")
 def get_task_download_for_admin(
     task_id: int,
     download_id: int,
@@ -1347,25 +2072,51 @@ def get_task_download_for_admin(
 ):
     if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
         raise HTTPException(status_code=404, detail="Daily task not found")
-    return _task_download_response(_task_download_or_404(task_id, download_id, db))
+    task_download = _task_download_or_404(task_id, download_id, db)
+    response = _task_download_response(task_download)
+    task = db.get(DailyTask, task_id)
+    if task:
+        _record_task_activity(
+            task,
+            "Admin",
+            "validation_download_viewed",
+            "Validation download",
+            None,
+            f"{task_download.section} / {task_download.title}".strip(" /"),
+            db,
+        )
+        db.commit()
+    return response
 
 
 @admin_router.post("/tasks/{task_id}/downloads", status_code=201)
+@_audit_task_failures("Add validation download")
 def create_task_download(
     task_id: int,
     body: TaskDownloadCreate,
     db: Session = Depends(get_db),
 ):
-    if not db.query(DailyTask).filter(DailyTask.id == task_id).first():
+    task = db.query(DailyTask).filter(DailyTask.id == task_id).first()
+    if not task:
         raise HTTPException(status_code=404, detail="Daily task not found")
     download = DailyTaskDownload(task_id=task_id, **body.model_dump())
     db.add(download)
+    _record_task_activity(
+        task,
+        "Admin",
+        "validation_download_added",
+        "Validation download",
+        None,
+        f"{download.section} / {download.title}".strip(" /"),
+        db,
+    )
     db.commit()
     db.refresh(download)
     return {"download": _serialize_task_download(download)}
 
 
 @admin_router.patch("/tasks/{task_id}/downloads/{download_id}")
+@_audit_task_failures("Update validation download")
 def update_task_download(
     task_id: int,
     download_id: int,
@@ -1373,14 +2124,36 @@ def update_task_download(
     db: Session = Depends(get_db),
 ):
     download = _task_download_or_404(task_id, download_id, db)
+    old_values = {
+        field: getattr(download, field)
+        for field in ("section", "title", "description", "version")
+    }
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(download, field, value.strip() if isinstance(value, str) else value)
+    task = db.get(DailyTask, task_id)
+    if task:
+        for field, label in (
+            ("section", "Download section"),
+            ("title", "Download title"),
+            ("description", "Download description"),
+            ("version", "Download version"),
+        ):
+            _record_task_activity(
+                task,
+                "Admin",
+                "validation_download_updated",
+                label,
+                old_values[field],
+                getattr(download, field),
+                db,
+            )
     db.commit()
     db.refresh(download)
     return {"download": _serialize_task_download(download)}
 
 
 @admin_router.post("/tasks/{task_id}/downloads/{download_id}/file")
+@_audit_task_failures("Upload validation download file")
 async def upload_task_download(
     task_id: int,
     download_id: int,
@@ -1392,6 +2165,7 @@ async def upload_task_download(
 
 
 @admin_router.delete("/tasks/{task_id}/downloads/{download_id}")
+@_audit_task_failures("Delete validation download")
 def delete_task_download(
     task_id: int,
     download_id: int,
@@ -1399,6 +2173,17 @@ def delete_task_download(
 ):
     download = _task_download_or_404(task_id, download_id, db)
     path = TASK_DOWNLOAD_DIR / download.stored_filename if download.stored_filename else None
+    task = db.get(DailyTask, task_id)
+    if task:
+        _record_task_activity(
+            task,
+            "Admin",
+            "validation_download_deleted",
+            "Validation download",
+            f"{download.section} / {download.title}".strip(" /"),
+            None,
+            db,
+        )
     db.delete(download)
     db.commit()
     if path:
@@ -1412,6 +2197,7 @@ def delete_task_download(
 @admin_router.get("/export")
 def export_daily_tasks(
     status: Literal["all", "not_started", "in_progress", "blocked", "closed"] = "all",
+    priority: Literal["all", "low", "medium", "high", "urgent"] = "all",
     search: str = "",
     db: Session = Depends(get_db),
 ):
@@ -1423,10 +2209,11 @@ def export_daily_tasks(
     tasks = [
         task for task in data["tasks"]
         if (status == "all" or task["status"] == status)
+        and (priority == "all" or task["priority"] == priority)
         and (
             not query
             or query in " ".join(str(value or "") for value in (
-                task["task"], task["sr_id"], task["client_details"], task["remarks"],
+                task["task"], task["sr_id"], task["client_details"], task["mail_subject"], task["work_description"], task["remarks"],
                 task["user_name"], task["user_email"], task["task_date"],
                 task["validation_check_id"],
                 task["validation_check"]["test_item"] if task["validation_check"] else "",
@@ -1440,7 +2227,7 @@ def export_daily_tasks(
     worksheet.append([
         "Task ID", "Task Name", "SR-ID", "Validation ID", "Validation Sheet",
         "Category", "Subcategory", "Validation Test Item", "Validation Details",
-        "Assigned Users", "Emails", "Client Details", "Remarks", "Status", "Priority", "Escalated",
+        "Assigned Users", "Emails", "Mail Subject", "Work Description", "Remarks", "Status", "Priority", "Escalated",
         "Critical Incident", "Task Date",
         "Task Type", "Checklist Progress", "Attachments", "Created At", "Updated At",
     ])
@@ -1457,10 +2244,11 @@ def export_daily_tasks(
     for task in tasks:
         validation = task["validation_check"] or {}
         worksheet.append([safe_cell(value) for value in [
-            task["id"], task["task"], task["sr_id"], task["validation_check_id"],
+            task["id"], task["task"], task["sr_id"],
+            validation.get("validation_id") or task["sr_id"],
             validation.get("sheet_name"), validation.get("category"), validation.get("subcategory"),
             validation.get("test_item"), validation.get("description"),
-            task["user_name"], task["user_email"], task["client_details"], task["remarks"],
+            task["user_name"], task["user_email"], task["mail_subject"] or task["client_details"], task["work_description"], task["remarks"],
             {
                 "closed": "Completed",
                 "in_progress": "WIP",
@@ -1504,7 +2292,7 @@ def admin_create_daily_task(body: AdminDailyTaskCreate, db: Session = Depends(ge
     _validate_task_validation_id(body.validation_check_id, db)
     workbook = _active_workbook(db)
     values = body.model_dump(exclude={"user_id", "assignee_ids"})
-    _normalize_task_reference(values)
+    _normalize_task_reference(values, db)
     task = DailyTask(
         user_id=users[0].id,
         checklist_workbook_id=workbook.id if workbook else None,
@@ -1514,19 +2302,38 @@ def admin_create_daily_task(body: AdminDailyTaskCreate, db: Session = Depends(ge
     db.add(task)
     db.flush()
     _set_task_assignees(task, [user.id for user in users], db)
+    _record_task_activity(task, "Admin", "task_created", "Task name", None, task.task, db)
+    _record_task_activity(task, "Admin", "task_created", "Remarks", None, task.remarks, db)
     db.commit()
     db.refresh(task)
     return _serialize_task(task, db)
 
 
 @admin_router.patch("/{task_id}")
+@_audit_task_failures("Admin update task")
 def admin_update_daily_task(task_id: int, body: AdminDailyTaskUpdate, db: Session = Depends(get_db)):
     task = db.query(DailyTask).filter(DailyTask.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Daily task not found")
     values = body.model_dump(exclude_unset=True, exclude={"user_id", "assignee_ids"})
     _validate_task_validation_id(values.get("validation_check_id"), db)
-    _normalize_task_reference(values, task)
+    _normalize_task_reference(values, db, task)
+    _validate_task_detail_update(task, values)
+    old_values = {
+        field: getattr(task, field)
+        for field in (
+            "task", "sr_id", "validation_check_id", "client_details", "mail_subject",
+            "work_description", "remarks", "priority", "is_critical_incident", "task_date",
+        )
+    }
+    old_assignees = [
+        row[0]
+        for row in db.query(TicketingUser.display_name)
+        .join(DailyTaskAssignee, DailyTaskAssignee.user_id == TicketingUser.id)
+        .filter(DailyTaskAssignee.task_id == task.id)
+        .order_by(TicketingUser.display_name)
+        .all()
+    ]
     if body.assignee_ids is not None:
         users = _set_task_assignees(task, body.assignee_ids, db)
     elif body.user_id is not None:
@@ -1537,8 +2344,24 @@ def admin_update_daily_task(task_id: int, body: AdminDailyTaskUpdate, db: Sessio
         if not owner:
             raise HTTPException(status_code=404, detail="Task owner not found")
         users = [owner]
+    new_assignees = [user.display_name for user in users]
+    is_escalation = (
+        body.assignee_ids is not None
+        and set(old_assignees) < set(new_assignees)
+    )
     old_status = task.status
     _apply_updates(task, values)
+    _record_task_field_updates(task, old_values, "Admin", db)
+    if body.assignee_ids is not None or body.user_id is not None:
+        _record_task_activity(
+            task,
+            "Admin",
+            "task_escalated" if is_escalation else "task_updated",
+            "Escalated to" if is_escalation else "Assigned users",
+            ", ".join(old_assignees),
+            ", ".join(new_assignees),
+            db,
+        )
     _record_task_status_change(task, old_status, None, db)
     db.commit()
     db.refresh(task)
@@ -1546,6 +2369,7 @@ def admin_update_daily_task(task_id: int, body: AdminDailyTaskUpdate, db: Sessio
 
 
 @admin_router.delete("/{task_id}")
+@_audit_task_failures("Delete task")
 def admin_delete_daily_task(task_id: int, db: Session = Depends(get_db)):
     task = db.query(DailyTask).filter(DailyTask.id == task_id).first()
     if not task:
@@ -1564,9 +2388,32 @@ def admin_delete_daily_task(task_id: int, db: Session = Depends(get_db)):
         DailyTaskAttachment.task_id == task_id
     ).all()
     attachment_paths = [TASK_ATTACHMENT_DIR / attachment.stored_filename for attachment in attachments]
+    work_log_attachments = db.query(DailyTaskWorkLogAttachment).join(
+        DailyTaskWorkLog,
+        DailyTaskWorkLog.id == DailyTaskWorkLogAttachment.work_log_id,
+    ).filter(DailyTaskWorkLog.task_id == task_id).all()
+    work_log_attachment_paths = [
+        TASK_WORK_LOG_DIR / attachment.stored_filename
+        for attachment in work_log_attachments
+    ]
+    for status_log in db.query(DailyTaskStatusLog).filter(
+        DailyTaskStatusLog.task_id == task_id
+    ).all():
+        _record_task_activity(
+            task,
+            status_log.actor_name,
+            "status_changed",
+            "Status",
+            status_log.from_status,
+            status_log.to_status,
+            db,
+        )
+    _record_task_activity(
+        task, "Admin", "task_deleted", "Task name", task.task, None, db
+    )
     db.delete(task)
     db.commit()
-    for path in document_paths + download_paths + attachment_paths:
+    for path in document_paths + download_paths + attachment_paths + work_log_attachment_paths:
         try:
             path.unlink(missing_ok=True)
         except OSError as error:

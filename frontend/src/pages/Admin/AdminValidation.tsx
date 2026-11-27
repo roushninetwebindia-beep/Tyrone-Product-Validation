@@ -12,10 +12,14 @@ import {
   type DailyTaskDraft,
   type DailyTaskDownload,
   type DailyTaskPriority,
-  type DailyTaskStatusLog,
+  type DailyTaskActivityEntry,
+  type DailyTaskWorkLogEntry,
   type DailyTaskValidationCheck,
   type DailyTaskStatus,
 } from '../Validation/dailyTasksApi';
+import DailyTaskInfoIcon from '../Validation/DailyTaskInfoIcon';
+import DailyTaskActivityTimeline from '../Validation/DailyTaskActivityTimeline';
+import DailyTaskWorkLogbook from '../Validation/DailyTaskWorkLogbook';
 import './AdminValidation.css';
 
 type AdminTaskDraft = DailyTaskDraft & { assignee_ids: number[] };
@@ -28,7 +32,25 @@ type TaskActionsMenu = { taskId: number; top: number; left: number };
 const normalizedChecklistResult = (result: string) =>
   DAILY_TASK_CHECKLIST_RESULTS.includes(result as typeof DAILY_TASK_CHECKLIST_RESULTS[number]) ? result : 'Pending';
 const checklistResultClass = (result: string) => normalizedChecklistResult(result).toLowerCase().replace(/\s+/g, '-');
+const autoCorrectText = (value: string) =>
+  value
+    .replace(/\b(i)\b/g, 'I')
+    .replace(/\bi am\b/gi, 'I am')
+    .replace(/\bteh\b/gi, 'the')
+    .replace(/\breciev(e|ed|ing)\b/gi, (word) => {
+      const lower = word.toLowerCase();
+      return lower === 'recieve' ? 'receive' : lower === 'recieved' ? 'received' : 'receiving';
+    })
+    .replace(/([.!?]\s*)([a-z])/g, (_, separator: string, letter: string) => `${separator}${letter.toUpperCase()}`);
 
+const letterCount = (value: string) => value.match(/\p{L}/gu)?.length ?? 0;
+const delayedTaskLabel = (task: DailyTask, now: number) => {
+  if (task.status === 'closed') return null;
+  const assignedAt = new Date(`${task.task_date}T00:00:00`).getTime();
+  const ageHours = (now - assignedAt) / 36e5;
+  if (!Number.isFinite(assignedAt) || ageHours < 24) return null;
+  return ageHours >= 15 * 24 ? 'Delayed 15+ days' : 'Delayed 24+ hours';
+};
 const newTaskDraft = (isCriticalIncident = false): AdminTaskDraft => {
   const now = new Date();
   return {
@@ -36,6 +58,8 @@ const newTaskDraft = (isCriticalIncident = false): AdminTaskDraft => {
     sr_id: '',
     validation_check_id: null,
     client_details: '',
+    mail_subject: '',
+    work_description: '',
     remarks: '',
     status: 'not_started',
     priority: isCriticalIncident ? 'urgent' : 'medium',
@@ -59,7 +83,9 @@ const AdminValidation: React.FC = () => {
   const [savingChecklistAdd, setSavingChecklistAdd] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
-  const [taskSection, setTaskSection] = useState<'allotted' | 'daily' | 'critical'>('allotted');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | DailyTaskPriority>('all');
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [taskSection, setTaskSection] = useState<'allotted' | 'daily' | 'critical' | 'escalated'>('allotted');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -71,13 +97,19 @@ const AdminValidation: React.FC = () => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [taskActionsMenu, setTaskActionsMenu] = useState<TaskActionsMenu | null>(null);
   const taskActionsMenuRef = useRef<HTMLDivElement>(null);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
   const assigneePickerRef = useRef<HTMLDivElement>(null);
   const [assigneeSearch, setAssigneeSearch] = useState('');
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
-  const [logbookTask, setLogbookTask] = useState<DailyTask | null>(null);
-  const [statusLogEntries, setStatusLogEntries] = useState<DailyTaskStatusLog[]>([]);
+  const [progressTask, setProgressTask] = useState<DailyTask | null>(null);
+  const [statusLogEntries, setStatusLogEntries] = useState<DailyTaskActivityEntry[]>([]);
   const [statusLogLoading, setStatusLogLoading] = useState(false);
   const [statusLogError, setStatusLogError] = useState('');
+  const [workLogTask, setWorkLogTask] = useState<DailyTask | null>(null);
+  const [workLogEntries, setWorkLogEntries] = useState<DailyTaskWorkLogEntry[]>([]);
+  const [workLogLoading, setWorkLogLoading] = useState(false);
+  const [workLogError, setWorkLogError] = useState('');
+  const [validationWorkbookUploading, setValidationWorkbookUploading] = useState(false);
 
   useEffect(() => {
     if (!taskActionsMenu) return;
@@ -99,6 +131,22 @@ const AdminValidation: React.FC = () => {
       window.removeEventListener('resize', closeMenu);
     };
   }, [taskActionsMenu]);
+
+  useEffect(() => {
+    if (!filterPanelOpen) return undefined;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!filterMenuRef.current?.contains(event.target as Node)) setFilterPanelOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFilterPanelOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [filterPanelOpen]);
 
   useEffect(() => {
     if (!assigneePickerOpen) return undefined;
@@ -148,13 +196,13 @@ const AdminValidation: React.FC = () => {
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
 
-  const openTaskLogbook = async (task: DailyTask) => {
+  const openTaskProgress = async (task: DailyTask) => {
     const token = getAdminToken();
     if (!token) {
-      setError('Admin session expired. Sign in again to view the status logbook.');
+      setError('Admin session expired. Sign in again to view task progress.');
       return;
     }
-    setLogbookTask(task);
+    setProgressTask(task);
     setStatusLogEntries([]);
     setStatusLogError('');
     setStatusLogLoading(true);
@@ -162,16 +210,57 @@ const AdminValidation: React.FC = () => {
       const result = await adminDailyTasksApi.logbook(token, task.id);
       setStatusLogEntries(result.entries);
     } catch (cause) {
-      setStatusLogError(cause instanceof Error ? cause.message : 'Unable to load the status logbook.');
+      setStatusLogError(cause instanceof Error ? cause.message : 'Unable to load task activity.');
     } finally {
       setStatusLogLoading(false);
+    }
+  };
+
+  const openTaskWorkLogbook = async (task: DailyTask) => {
+    const token = getAdminToken();
+    if (!token) {
+      setError('Admin session expired. Sign in again to view the task logbook.');
+      return;
+    }
+    setWorkLogTask(task);
+    setWorkLogEntries([]);
+    setWorkLogError('');
+    setWorkLogLoading(true);
+    try {
+      const result = await adminDailyTasksApi.workLogbook(token, task.id);
+      setWorkLogEntries(result.entries);
+    } catch (cause) {
+      setWorkLogError(cause instanceof Error ? cause.message : 'Unable to load the task logbook.');
+    } finally {
+      setWorkLogLoading(false);
+    }
+  };
+
+  const openWorkLogAttachment = async (taskId: number, entryId: number, attachmentId: number, filename: string) => {
+    const token = getAdminToken();
+    if (!token) {
+      setWorkLogError('Admin session expired. Sign in again to download logbook attachments.');
+      return;
+    }
+    try {
+      const file = await adminDailyTasksApi.openWorkLogAttachment(token, taskId, entryId, attachmentId);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setWorkLogError(cause instanceof Error ? cause.message : 'Unable to download the logbook attachment.');
     }
   };
 
   const sectionTasks = useMemo(() => tasks.filter((task) =>
     taskSection === 'critical'
       ? task.is_critical_incident
-      : task.is_allotted === (taskSection === 'allotted')
+      : taskSection === 'escalated'
+        ? task.is_escalated
+        : task.is_allotted === (taskSection === 'allotted')
   ), [tasks, taskSection]);
 
   const totals = useMemo(() => ({
@@ -186,15 +275,16 @@ const AdminValidation: React.FC = () => {
     const query = search.trim().toLowerCase();
     return sectionTasks.filter((task) => {
       const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
+      const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
       const matchesSearch = !query || [
         task.task, task.sr_id || '', String(task.validation_check_id || ''),
         task.validation_check?.test_item || '', task.validation_check?.description || '',
         task.user_name, task.user_email,
-        task.client_details || '', task.remarks, task.task_date,
+        task.mail_subject || task.client_details || '', task.work_description || '', task.remarks, task.task_date,
       ].some((value) => value.toLowerCase().includes(query));
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesPriority && matchesSearch;
     });
-  }, [sectionTasks, search, statusFilter]);
+  }, [sectionTasks, search, statusFilter, priorityFilter]);
 
   const matchingAssignees = useMemo(() => {
     const query = assigneeSearch.trim().toLowerCase();
@@ -220,6 +310,8 @@ const AdminValidation: React.FC = () => {
       sr_id: task.sr_id,
       validation_check_id: task.validation_check_id,
       client_details: task.client_details,
+      mail_subject: task.mail_subject || task.client_details,
+      work_description: task.work_description,
       remarks: task.remarks,
       status: task.status,
       priority: task.priority,
@@ -243,6 +335,13 @@ const AdminValidation: React.FC = () => {
       setError('Select at least one engineer.');
       return;
     }
+    const requiredDetails = draft.is_critical_incident ? draft.remarks : draft.work_description || '';
+    const requiredDetailsLabel = draft.is_critical_incident ? 'Incident Details' : 'Work Description';
+    const requiredDetailsLetters = letterCount(requiredDetails);
+    if (requiredDetailsLetters < 50) {
+      setError(`${requiredDetailsLabel} must contain at least 50 letters. Current count: ${requiredDetailsLetters}.`);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -251,6 +350,8 @@ const AdminValidation: React.FC = () => {
         task: draft.task.trim(),
         sr_id: draft.sr_id?.trim() || null,
         client_details: draft.client_details?.trim() || null,
+        mail_subject: (draft.mail_subject || draft.client_details)?.trim() || null,
+        work_description: draft.work_description?.trim() || null,
         remarks: draft.remarks.trim(),
       };
       const saved = editingTask
@@ -316,7 +417,11 @@ const AdminValidation: React.FC = () => {
     setExporting(true);
     setError('');
     try {
-      const blob = await adminDailyTasksApi.export(token, { status: 'all', search: '' });
+      const blob = await adminDailyTasksApi.export(token, {
+        status: statusFilter,
+        priority: priorityFilter,
+        search,
+      });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -330,6 +435,28 @@ const AdminValidation: React.FC = () => {
       setError(cause instanceof Error ? cause.message : 'Unable to export daily tasks.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const uploadValidationWorkbook = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const token = getAdminToken();
+    if (!token) {
+      setError('Admin session expired. Sign in again to upload the validation workbook.');
+      return;
+    }
+    setValidationWorkbookUploading(true);
+    setError('');
+    try {
+      await adminDailyTasksApi.uploadWorkbook(token, file);
+      await loadTasks();
+      setNotice(`Validation Excel uploaded: ${file.name}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to upload the validation Excel sheet.');
+    } finally {
+      setValidationWorkbookUploading(false);
     }
   };
 
@@ -619,7 +746,7 @@ const AdminValidation: React.FC = () => {
             </table>
           ) : (
           <table className="admin-validation-checklist-table">
-            <thead><tr><th>Validation ID</th><th>Test item</th><th>Result</th><th>Remarks</th><th>Documents</th><th>Last updated</th></tr></thead>
+            <thead><tr><th>Serial ID</th><th>Test item</th><th>Result</th><th>Remarks</th><th>Documents</th><th>Last updated</th></tr></thead>
             <tbody>
               {sheetItems.length ? sheetItems.map((item) => (
                 <tr key={item.id}>
@@ -675,18 +802,23 @@ const AdminValidation: React.FC = () => {
     const date = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
     return date ? new Date(`${date}T00:00:00`).toLocaleDateString() : '—';
   };
+  const taskDetailLetters = draft
+    ? letterCount(draft.is_critical_incident ? draft.remarks : draft.work_description || '')
+    : 0;
 
   return (
     <section className="admin-validation">
       <header className="admin-validation-hero">
         <div>
           <p className="admin-validation-eyebrow">TEAM ACTIVITY</p>
-          <h2>{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : 'Daily Tasks'}</h2>
+          <h2>{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : taskSection === 'escalated' ? 'Escalated Tasks' : 'Daily Tasks'}</h2>
           <p>{taskSection === 'allotted'
             ? 'Assign work to one or more engineers and monitor progress.'
             : taskSection === 'critical'
               ? 'Review critical incidents reported by engineers and assign responders.'
-              : 'Review daily tasks submitted by engineers.'}</p>
+              : taskSection === 'escalated'
+                ? 'Review tasks escalated to additional engineers.'
+                : 'Review daily tasks submitted by engineers.'}</p>
         </div>
         <div className="admin-validation-hero-actions">
           {taskSection === 'allotted' ? <button type="button" className="admin-validation-add-task" disabled={!users.length} onClick={() => openCreate()}>
@@ -699,18 +831,21 @@ const AdminValidation: React.FC = () => {
       </header>
 
       <nav className="admin-validation-task-tabs" aria-label="Task categories">
-        <button type="button" aria-pressed={taskSection === 'allotted'} className={taskSection === 'allotted' ? 'active' : ''} onClick={() => { setTaskSection('allotted'); setSearch(''); setStatusFilter('all'); }}>
-          Work Allotted <span>{tasks.filter((task) => task.is_allotted).length}</span>
+        <button type="button" aria-pressed={taskSection === 'allotted'} className={taskSection === 'allotted' ? 'active' : ''} onClick={() => { setTaskSection('allotted'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+          <span aria-hidden="true">▣</span> Work Allotted <span>{tasks.filter((task) => task.is_allotted).length}</span>
         </button>
-        <button type="button" aria-pressed={taskSection === 'daily'} className={taskSection === 'daily' ? 'active' : ''} onClick={() => { setTaskSection('daily'); setSearch(''); setStatusFilter('all'); }}>
-          Daily Tasks <span>{tasks.filter((task) => !task.is_allotted).length}</span>
+        <button type="button" aria-pressed={taskSection === 'daily'} className={taskSection === 'daily' ? 'active' : ''} onClick={() => { setTaskSection('daily'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+          <span aria-hidden="true">☑</span> Daily Tasks <span>{tasks.filter((task) => !task.is_allotted).length}</span>
         </button>
-        <button type="button" aria-pressed={taskSection === 'critical'} className={taskSection === 'critical' ? 'active' : ''} onClick={() => { setTaskSection('critical'); setSearch(''); setStatusFilter('all'); }}>
-          Critical Incidents <span>{tasks.filter((task) => task.is_critical_incident).length}</span>
+        <button type="button" aria-pressed={taskSection === 'critical'} className={taskSection === 'critical' ? 'active' : ''} onClick={() => { setTaskSection('critical'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+          <span aria-hidden="true">!</span> Critical Incidents <span>{tasks.filter((task) => task.is_critical_incident).length}</span>
+        </button>
+        <button type="button" aria-pressed={taskSection === 'escalated'} className={taskSection === 'escalated' ? 'active' : ''} onClick={() => { setTaskSection('escalated'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+          <span aria-hidden="true">↗</span> Escalated <span>{tasks.filter((task) => task.is_escalated).length}</span>
         </button>
       </nav>
 
-      <div className="admin-validation-summary" aria-label={`${taskSection === 'allotted' ? 'Work allotted' : taskSection === 'critical' ? 'Critical incident' : 'Daily task'} totals`}>
+      <div className="admin-validation-summary" aria-label={`${taskSection === 'allotted' ? 'Work allotted' : taskSection === 'critical' ? 'Critical incident' : taskSection === 'escalated' ? 'Escalated task' : 'Daily task'} totals`}>
         <article><span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>{taskSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></div></article>
         <article><span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{totals.notStarted}</strong><span>Not Started</span></div></article>
         <article><span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div></article>
@@ -730,40 +865,68 @@ const AdminValidation: React.FC = () => {
       <div className="admin-validation-task-toolbar">
         <label className="admin-validation-activity-search">
           <span className="sr-only">Search daily tasks</span>
-          <input type="search" placeholder="Search by user, Validation ID, task, client, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" placeholder="Search by user, V-ID, task, Mail Subject, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
-        <label className="admin-validation-status-filter">
-          <span className="sr-only">Filter tasks by status</span>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
-            <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="closed">Completed</option>
-          </select>
-        </label>
-        <button type="button" className="admin-validation-refresh" disabled={loading} onClick={() => void loadTasks()}>
-          {loading ? 'Refreshing...' : 'Refresh'}
-        </button>
+        <div className="admin-validation-filter-menu" ref={filterMenuRef}>
+          <button
+            type="button"
+            className="admin-validation-filter-trigger"
+            aria-label="Open task filters"
+            aria-expanded={filterPanelOpen}
+            title="Filter tasks"
+            onClick={() => setFilterPanelOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 6h14M8 12h8m-5 6h2" />
+            </svg>
+          </button>
+          {filterPanelOpen ? (
+            <div className="admin-validation-filter-panel">
+              <button type="button" className={statusFilter === 'all' && priorityFilter === 'all' ? 'active' : ''} onClick={() => { setStatusFilter('all'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>All</button>
+              <button type="button" className={statusFilter === 'not_started' ? 'active' : ''} onClick={() => { setStatusFilter('not_started'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Not Started</button>
+              <button type="button" className={statusFilter === 'in_progress' ? 'active' : ''} onClick={() => { setStatusFilter('in_progress'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>WIP</button>
+              <button type="button" className={statusFilter === 'blocked' ? 'active' : ''} onClick={() => { setStatusFilter('blocked'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Blocker</button>
+              <button type="button" className={statusFilter === 'closed' ? 'active' : ''} onClick={() => { setStatusFilter('closed'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Completed</button>
+              <button type="button" className={priorityFilter === 'low' ? 'active' : ''} onClick={() => { setPriorityFilter('low'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Low</button>
+              <button type="button" className={priorityFilter === 'medium' ? 'active' : ''} onClick={() => { setPriorityFilter('medium'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Medium</button>
+              <button type="button" className={priorityFilter === 'high' ? 'active' : ''} onClick={() => { setPriorityFilter('high'); setStatusFilter('all'); setFilterPanelOpen(false); }}>High</button>
+              <button type="button" className={priorityFilter === 'urgent' ? 'active' : ''} onClick={() => { setPriorityFilter('urgent'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Urgent</button>
+            </div>
+          ) : null}
+        </div>
+        {taskSection !== 'daily' ? <label className="admin-validation-export">
+          {validationWorkbookUploading ? 'Uploading Excel...' : 'Upload Excel'}
+          <input
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            disabled={validationWorkbookUploading}
+            onChange={(event) => void uploadValidationWorkbook(event)}
+            hidden
+          />
+        </label> : null}
         <button type="button" className="admin-validation-export" disabled={exporting || loading} onClick={() => void exportTasks()}>
-          {exporting ? 'Exporting...' : 'Export Full XLSX'}
+          {exporting ? 'Exporting...' : 'Export'}
         </button>
       </div>
 
       <section className="admin-validation-activity-list" aria-labelledby="admin-daily-task-list-title">
         <header>
-          <div><h3 id="admin-daily-task-list-title">{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : 'Daily Tasks'}</h3><p>{taskSection === 'allotted' ? 'Tasks assigned by administrators to engineers.' : taskSection === 'critical' ? 'Critical reports from both users and administrators.' : 'Tasks submitted by engineers.'}</p></div>
+          <div><h3 id="admin-daily-task-list-title">{taskSection === 'allotted' ? 'Work Allotted' : taskSection === 'critical' ? 'Critical Incidents' : taskSection === 'escalated' ? 'Escalated Tasks' : 'Daily Tasks'}</h3><p>{taskSection === 'allotted' ? 'Tasks assigned by administrators to engineers.' : taskSection === 'critical' ? 'Critical reports from both users and administrators.' : taskSection === 'escalated' ? 'Tasks escalated to additional engineers.' : 'Tasks submitted by engineers.'}</p></div>
           <span>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}</span>
         </header>
         <div className="admin-validation-activity-table-wrap">
           <table className="admin-validation-activity-table admin-daily-task-table">
             <thead><tr>
               <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Engineer</th><th scope="col">Priority</th><th scope="col">Critical Incident</th><th scope="col">Escalation</th>
-              <th scope="col">Client Details</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
+              <th scope="col">Mail Subject</th><th scope="col">Work Description</th><th scope="col">Remarks</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={11} className="admin-validation-empty">Loading daily tasks...</td></tr>
+              {loading ? <tr><td colSpan={13} className="admin-validation-empty">Loading daily tasks...</td></tr>
                 : visibleTasks.length ? visibleTasks.map((task) => (
                   <tr key={task.id}>
-                    <td>{task.validation_check_id ?? task.sr_id ?? '—'}</td>
+                    <td>{task.sr_id || task.validation_check?.validation_id || '—'}</td>
                     <td className="admin-validation-activity-details">
-                      <strong>{task.task}</strong><p>{task.remarks}</p>
+                      <strong>{task.task}</strong>
                       {task.attachments.map((attachment) => <button
                         key={attachment.id}
                         type="button"
@@ -775,11 +938,28 @@ const AdminValidation: React.FC = () => {
                     <td><span className={`admin-validation-task-priority ${task.priority}`}>{DAILY_TASK_PRIORITY_LABELS[task.priority]}</span></td>
                     <td>{task.is_critical_incident ? <span className="admin-validation-critical-badge">Critical</span> : '—'}</td>
                     <td>{task.is_escalated ? <span className="admin-validation-escalation-badge">Escalated</span> : '—'}</td>
-                    <td>{task.client_details || '—'}</td>
+                    <td>{task.mail_subject || task.client_details || '—'}</td>
+                    <td>{task.work_description || '—'}</td>
+                    <td className="admin-validation-activity-remarks">{task.remarks || '—'}</td>
                     <td>{task.total_checklist_items ? `${task.completed_checklist_items}/${task.total_checklist_items} done` : '—'}</td>
-                    <td><span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span></td>
+                    <td>
+                      <span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span>
+                      {/* {delayedTaskLabel(task, Date.now()) ? <span className="admin-validation-escalation-badge">! {delayedTaskLabel(task, Date.now())}</span> : null} */}
+                    </td>
                     <td>{displayDate(task.task_date)}</td>
                     <td className="admin-validation-activity-actions">
+                      <button
+                        type="button"
+                        className="admin-validation-logbook-button"
+                        aria-label={`Review progress for ${task.task}`}
+                        title="Review task progress"
+                        onClick={() => void openTaskProgress(task)}
+                      ><DailyTaskInfoIcon /></button>
+                      <button
+                        type="button"
+                        className="admin-validation-logbook-trigger"
+                        onClick={() => void openTaskWorkLogbook(task)}
+                      >Logs</button>
                       <button
                         type="button"
                         className="admin-validation-actions-trigger"
@@ -791,7 +971,7 @@ const AdminValidation: React.FC = () => {
                       >⋮</button>
                     </td>
                   </tr>
-                )) : <tr><td colSpan={11} className="admin-validation-empty">
+                )) : <tr><td colSpan={13} className="admin-validation-empty">
                   {search || statusFilter !== 'all' ? 'No tasks match your filters.' : taskSection === 'allotted' ? 'No work has been allotted yet. Assign a task to an engineer to get started.' : taskSection === 'critical' ? 'No critical incidents have been reported.' : 'No daily tasks have been submitted yet.'}
                 </td></tr>}
             </tbody>
@@ -810,22 +990,30 @@ const AdminValidation: React.FC = () => {
             aria-label={`Actions for ${task.task}`}
             style={{ top: taskActionsMenu.top, left: taskActionsMenu.left }}
           >
-            <button
+            {/* <button
               type="button"
               role="menuitem"
               disabled={!task.checklist_workbook_id}
               onClick={() => { setTaskActionsMenu(null); void openTaskChecklist(task); }}
-            >View checklist</button>
+            > */}
+              {/* <span aria-hidden="true">▤</span>Validation report */}
+            {/* </button> */}
             <button
               type="button"
+              className="admin-validation-logbook-trigger"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); openEdit(task); }}
             >Edit</button>
             <button
               type="button"
               role="menuitem"
-              onClick={() => { setTaskActionsMenu(null); void openTaskLogbook(task); }}
-            >Status logbook</button>
+              onClick={() => { setTaskActionsMenu(null); void openTaskProgress(task); }}
+            ><DailyTaskInfoIcon /></button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setTaskActionsMenu(null); void openTaskWorkLogbook(task); }}
+            >Logs</button>
             <button
               type="button"
               role="menuitem"
@@ -950,7 +1138,7 @@ const AdminValidation: React.FC = () => {
                   {check.description ? <p>{check.description}</p> : null}
                 </div>;
               })() : null}
-              <label>Client Details<input maxLength={5000} value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} placeholder="Enter client details" /></label>
+              <label>Mail Subject<input maxLength={5000} value={draft.mail_subject || draft.client_details || ''} onChange={(event) => setDraft({ ...draft, mail_subject: event.target.value, client_details: event.target.value })} onBlur={(event) => setDraft({ ...draft, mail_subject: autoCorrectText(event.target.value), client_details: autoCorrectText(event.target.value) })} placeholder="Enter email subject line" /></label>
               <label>Attachments (optional)<input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
@@ -958,42 +1146,79 @@ const AdminValidation: React.FC = () => {
                 onChange={(event) => setAttachmentFiles(Array.from(event.currentTarget.files || []))}
               /></label>
               {attachmentFiles.length ? <span className="admin-validation-linked-check">{attachmentFiles.map((file) => file.name).join(', ')}</span> : null}
-              <label>Remarks *<span className="admin-validation-required"></span><textarea required rows={4} maxLength={10000} value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} placeholder="Enter remarks..." /></label>
+              <label>{draft.is_critical_incident ? 'Work Description (optional)' : 'Work Description (minimum 50 letters) *'}
+                <textarea
+                  rows={3}
+                  maxLength={10000}
+                  required={!draft.is_critical_incident}
+                  value={draft.work_description || ''}
+                  onChange={(event) => setDraft({ ...draft, work_description: event.target.value })}
+                  onBlur={(event) => setDraft({ ...draft, work_description: autoCorrectText(event.target.value) })}
+                  placeholder="Describe the work performed..."
+                  aria-invalid={!draft.is_critical_incident && letterCount(draft.work_description || '') < 50}
+                />
+                <small className={!draft.is_critical_incident && letterCount(draft.work_description || '') < 50 ? 'admin-validation-letter-count is-under-minimum' : 'admin-validation-letter-count'}>
+                  {letterCount(draft.work_description || '')}{draft.is_critical_incident ? ' letters' : ' / 50 letters minimum'}
+                </small>
+              </label>
+              <label>{draft.is_critical_incident ? 'Incident Details (minimum 50 letters) *' : 'Remarks *'}<span className="admin-validation-required"></span>
+                <textarea required rows={4} maxLength={10000} value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} onBlur={(event) => setDraft({ ...draft, remarks: autoCorrectText(event.target.value) })} placeholder={draft.is_critical_incident ? 'Describe the impact and actions taken...' : 'Enter remarks; spelling and grammar are corrected automatically.'} aria-invalid={draft.is_critical_incident && letterCount(draft.remarks) < 50} />
+                {draft.is_critical_incident ? <small className={letterCount(draft.remarks) < 50 ? 'admin-validation-letter-count is-under-minimum' : 'admin-validation-letter-count'}>
+                  {letterCount(draft.remarks)} / 50 letters minimum
+                </small> : null}
+              </label>
               <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="closed">Completed</option></select></label>
               <label>Assigned Date<input required type="date" value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
               <footer>
                 <button type="button" className="cancel" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button>
-                <button type="submit" disabled={saving || !users.length || !draft.assignee_ids.length}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Assign Task'}</button>
+                <button type="submit" disabled={saving || !users.length || !draft.assignee_ids.length || taskDetailLetters < 50}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Assign Task'}</button>
               </footer>
             </form>
           </section>
         </div>
       ) : null}
-      {logbookTask ? (
+      {progressTask ? (
+        <div className="admin-validation-modal-backdrop admin-validation-logbook-backdrop" role="presentation">
+          <section className="admin-validation-modal admin-validation-logbook" role="dialog" aria-modal="true" aria-labelledby="admin-task-progress-title">
+            <header>
+              <div>
+                <p className="admin-validation-eyebrow">TASK PROGRESS</p>
+                <h3 id="admin-task-progress-title"><DailyTaskInfoIcon />Progress</h3>
+                <p>{progressTask.task}</p>
+              </div>
+              <button type="button" aria-label="Close task progress" onClick={() => setProgressTask(null)}>×</button>
+            </header>
+            <DailyTaskActivityTimeline
+              entries={statusLogEntries}
+              loading={statusLogLoading}
+              error={statusLogError}
+            />
+            <footer><button type="button" className="cancel" onClick={() => setProgressTask(null)}>Close</button></footer>
+          </section>
+        </div>
+      ) : null}
+      {workLogTask ? (
         <div className="admin-validation-modal-backdrop admin-validation-logbook-backdrop" role="presentation">
           <section className="admin-validation-modal admin-validation-logbook" role="dialog" aria-modal="true" aria-labelledby="admin-task-logbook-title">
             <header>
               <div>
-                <p className="admin-validation-eyebrow">TASK HISTORY</p>
-                <h3 id="admin-task-logbook-title">Status Logbook</h3>
-                <p>{logbookTask.task}</p>
+                <p className="admin-validation-eyebrow">DAILY WORK NOTES</p>
+                <h3 id="admin-task-logbook-title">Logs</h3>
+                <p>{workLogTask.task}</p>
               </div>
-              <button type="button" aria-label="Close status logbook" onClick={() => setLogbookTask(null)}>×</button>
+              <button type="button" aria-label="Close task logbook" onClick={() => setWorkLogTask(null)}>×</button>
             </header>
-            {statusLogLoading ? <p className="admin-validation-empty">Loading status history...</p> : null}
-            {statusLogError ? <div className="admin-validation-message error" role="alert">{statusLogError}</div> : null}
-            {!statusLogLoading && !statusLogError && !statusLogEntries.length
-              ? <p className="admin-validation-empty">No status changes have been recorded yet.</p>
-              : null}
-            {statusLogEntries.length ? <ol className="admin-validation-logbook">
-              {statusLogEntries.map((entry) => <li key={entry.id}>
-                <strong>{DAILY_TASK_STATUS_LABELS[entry.from_status]} → {DAILY_TASK_STATUS_LABELS[entry.to_status]}</strong>
-                <span>Updated by {entry.actor_name}</span>
-                <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>
-              </li>)}
-            </ol> : null}
-            <footer><button type="button" className="cancel" onClick={() => setLogbookTask(null)}>Close</button></footer>
+            <DailyTaskWorkLogbook
+              entries={workLogEntries}
+              loading={workLogLoading}
+              error={workLogError}
+              canAdd={false}
+              onAdd={async () => undefined}
+              onOpenAttachment={(entryId, attachmentId, filename) =>
+                void openWorkLogAttachment(workLogTask.id, entryId, attachmentId, filename)}
+            />
+            <footer><button type="button" className="cancel" onClick={() => setWorkLogTask(null)}>Close</button></footer>
           </section>
         </div>
       ) : null}

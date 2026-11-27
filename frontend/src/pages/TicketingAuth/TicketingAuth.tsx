@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom';
 import { getApiUrl } from '../../config';
 import CommandReference from '../Validation/CommandReference';
-import DailyTaskReferenceCombobox from '../Validation/DailyTaskReferenceCombobox';
+import DailyTaskAllottedWorkCombobox from '../Validation/DailyTaskAllottedWorkCombobox';
+import DailyTaskNotifications from '../Validation/DailyTaskNotifications';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
   DAILY_TASK_PRIORITY_LABELS,
@@ -15,10 +16,13 @@ import {
   type DailyTaskDownload,
   type DailyTaskDraft,
   type DailyTaskPriority,
-  type DailyTaskStatusLog,
-  type DailyTaskValidationCheck,
+  type DailyTaskActivityEntry,
+  type DailyTaskWorkLogEntry,
   type DailyTaskStatus,
 } from '../Validation/dailyTasksApi';
+import DailyTaskInfoIcon from '../Validation/DailyTaskInfoIcon';
+import DailyTaskActivityTimeline from '../Validation/DailyTaskActivityTimeline';
+import DailyTaskWorkLogbook from '../Validation/DailyTaskWorkLogbook';
 import './TicketingAuth.css';
 
 type TicketingIdentity = { id: number; display_name: string; email: string; role: 'engineer' | 'ticket_admin' };
@@ -28,6 +32,8 @@ type ChecklistAddForm = {
   testItem: string;
   description: string;
 };
+
+const letterCount = (value: string) => value.match(/\p{L}/gu)?.length ?? 0;
 
 const ticketingRequest = async <T,>(
   path: string,
@@ -188,7 +194,7 @@ export const TicketingPortalPage: React.FC = () => {
   const [profileError, setProfileError] = useState('');
   const [profileNotice, setProfileNotice] = useState('');
   const [tasks, setTasks] = useState<DailyTask[]>([]);
-  const [validationChecks, setValidationChecks] = useState<DailyTaskValidationCheck[]>([]);
+  const [selectedAllottedTaskId, setSelectedAllottedTaskId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
   const [assigneeFilter, setAssigneeFilter] = useState('all');
@@ -196,7 +202,10 @@ export const TicketingPortalPage: React.FC = () => {
   const assigneeFilterRef = useRef<HTMLDivElement>(null);
   const [escalationTask, setEscalationTask] = useState<DailyTask | null>(null);
   const [escalationUsers, setEscalationUsers] = useState<Array<{ id: number; display_name: string; email: string }>>([]);
-  const [escalationAssigneeId, setEscalationAssigneeId] = useState('');
+  const [escalationAssigneeIds, setEscalationAssigneeIds] = useState<number[]>([]);
+  const [escalationSearch, setEscalationSearch] = useState('');
+  const [escalationPickerOpen, setEscalationPickerOpen] = useState(false);
+  const escalationPickerRef = useRef<HTMLDivElement>(null);
   const [escalationLoading, setEscalationLoading] = useState(false);
   const [escalationSaving, setEscalationSaving] = useState(false);
   const [escalationError, setEscalationError] = useState('');
@@ -218,10 +227,14 @@ export const TicketingPortalPage: React.FC = () => {
   const [checklistError, setChecklistError] = useState('');
   const [checklistAddForm, setChecklistAddForm] = useState<ChecklistAddForm | null>(null);
   const [savingChecklistAdd, setSavingChecklistAdd] = useState(false);
-  const [logbookTask, setLogbookTask] = useState<DailyTask | null>(null);
-  const [statusLogEntries, setStatusLogEntries] = useState<DailyTaskStatusLog[]>([]);
+  const [progressTask, setProgressTask] = useState<DailyTask | null>(null);
+  const [statusLogEntries, setStatusLogEntries] = useState<DailyTaskActivityEntry[]>([]);
   const [statusLogLoading, setStatusLogLoading] = useState(false);
   const [statusLogError, setStatusLogError] = useState('');
+  const [workLogTask, setWorkLogTask] = useState<DailyTask | null>(null);
+  const [workLogEntries, setWorkLogEntries] = useState<DailyTaskWorkLogEntry[]>([]);
+  const [workLogLoading, setWorkLogLoading] = useState(false);
+  const [workLogError, setWorkLogError] = useState('');
 
   const loadTasks = useCallback(async () => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
@@ -231,12 +244,8 @@ export const TicketingPortalPage: React.FC = () => {
     }
     setTasksLoading(true);
     try {
-      const [result, validations] = await Promise.all([
-        userDailyTasksApi.list(token),
-        userDailyTasksApi.validationChecks(token),
-      ]);
+      const result = await userDailyTasksApi.list(token);
       setTasks(result.tasks);
-      setValidationChecks(validations.validation_checks);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load daily tasks.');
@@ -290,6 +299,22 @@ export const TicketingPortalPage: React.FC = () => {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [assigneeFilterOpen]);
+
+  useEffect(() => {
+    if (!escalationPickerOpen) return undefined;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!escalationPickerRef.current?.contains(event.target as Node)) setEscalationPickerOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEscalationPickerOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [escalationPickerOpen]);
 
   const handleLogout = () => {
     window.localStorage.removeItem(TICKETING_TOKEN_KEY);
@@ -353,11 +378,14 @@ export const TicketingPortalPage: React.FC = () => {
 
   const openTaskForm = (task?: DailyTask, isCriticalIncident = false) => {
     setEditingTask(task || null);
+    setSelectedAllottedTaskId(task?.is_allotted ? task.id : null);
     setDraft(task ? {
       task: task.task,
       sr_id: task.sr_id,
       validation_check_id: task.validation_check_id,
       client_details: task.client_details,
+      mail_subject: task.mail_subject || task.client_details,
+      work_description: task.work_description,
       remarks: task.remarks,
       status: task.status,
       priority: task.priority,
@@ -368,6 +396,8 @@ export const TicketingPortalPage: React.FC = () => {
       sr_id: '',
       validation_check_id: null,
       client_details: '',
+      mail_subject: '',
+      work_description: '',
       remarks: '',
       status: 'in_progress',
       priority: isCriticalIncident ? 'urgent' : 'medium',
@@ -379,16 +409,68 @@ export const TicketingPortalPage: React.FC = () => {
     setNotice('');
   };
 
+  const selectAllottedTask = (taskId: number | null, srId: string) => {
+    const hadSelectedTask = selectedAllottedTaskId !== null;
+    const allottedTask = taskId === null
+      ? undefined
+      : availableAllottedTasks.find((task) => task.id === taskId);
+    setSelectedAllottedTaskId(allottedTask?.id ?? null);
+    setDraft((current) => {
+      if (!current) return current;
+      if (!allottedTask) {
+        return {
+          ...current,
+          ...(hadSelectedTask ? {
+            task: '',
+            client_details: '',
+            mail_subject: '',
+            work_description: '',
+            remarks: '',
+          } : {}),
+          sr_id: srId,
+          validation_check_id: null,
+        };
+      }
+      const mailSubject = allottedTask.mail_subject || allottedTask.client_details || '';
+      return {
+        ...current,
+        task: allottedTask.task,
+        sr_id: allottedTask.sr_id || allottedTask.validation_check?.validation_id || '',
+        validation_check_id: allottedTask.validation_check_id,
+        client_details: mailSubject,
+        mail_subject: mailSubject,
+        work_description: allottedTask.work_description || '',
+        remarks: allottedTask.remarks,
+        priority: allottedTask.priority,
+        status: allottedTask.status,
+        task_date: allottedTask.task_date,
+      };
+    });
+  };
+
   const saveTask = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token || !draft) return;
+    const requiredDetails = draft.is_critical_incident ? draft.remarks : draft.work_description || '';
+    const requiredDetailsLabel = draft.is_critical_incident ? 'Incident Details' : 'Work Description';
+    const requiredDetailsLetters = letterCount(requiredDetails);
+    if (requiredDetailsLetters < 50) {
+      setError(`${requiredDetailsLabel} must contain at least 50 letters. Current count: ${requiredDetailsLetters}.`);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
+      const requestDraft = {
+        ...draft,
+        mail_subject: draft.mail_subject || draft.client_details,
+        client_details: draft.mail_subject || draft.client_details,
+        work_description: draft.work_description?.trim() || null,
+      };
       const saved = editingTask
-        ? await userDailyTasksApi.update(token, editingTask.id, draft)
-        : await userDailyTasksApi.create(token, draft);
+        ? await userDailyTasksApi.update(token, editingTask.id, requestDraft)
+        : await userDailyTasksApi.create(token, requestDraft);
       let updated = saved;
       const uploaded: DailyTask['attachments'] = [];
       try {
@@ -434,10 +516,10 @@ export const TicketingPortalPage: React.FC = () => {
     }
   };
 
-  const openStatusLogbook = async (task: DailyTask) => {
+  const openTaskProgress = async (task: DailyTask) => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token) return navigate('/login', { replace: true });
-    setLogbookTask(task);
+    setProgressTask(task);
     setStatusLogEntries([]);
     setStatusLogError('');
     setStatusLogLoading(true);
@@ -445,9 +527,60 @@ export const TicketingPortalPage: React.FC = () => {
       const result = await userDailyTasksApi.logbook(token, task.id);
       setStatusLogEntries(result.entries);
     } catch (cause) {
-      setStatusLogError(cause instanceof Error ? cause.message : 'Unable to load the status logbook.');
+      setStatusLogError(cause instanceof Error ? cause.message : 'Unable to load task activity.');
     } finally {
       setStatusLogLoading(false);
+    }
+  };
+
+  const openTaskWorkLogbook = async (task: DailyTask) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token) return navigate('/login', { replace: true });
+    setWorkLogTask(task);
+    setWorkLogEntries([]);
+    setWorkLogError('');
+    setWorkLogLoading(true);
+    try {
+      const result = await userDailyTasksApi.workLogbook(token, task.id);
+      setWorkLogEntries(result.entries);
+    } catch (cause) {
+      setWorkLogError(cause instanceof Error ? cause.message : 'Unable to load the task logbook.');
+    } finally {
+      setWorkLogLoading(false);
+    }
+  };
+
+  const addTaskWorkLog = async (workDate: string, note: string, files: File[]) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token) {
+      navigate('/login', { replace: true });
+      throw new Error('Your session expired. Sign in again to add a work log.');
+    }
+    if (!workLogTask) return;
+    const entry = await userDailyTasksApi.addWorkLog(token, workLogTask.id, workDate, note, files);
+    setWorkLogEntries((current) =>
+      [entry, ...current].sort((a, b) =>
+        b.work_date.localeCompare(a.work_date) || b.created_at.localeCompare(a.created_at)
+      )
+    );
+  };
+
+  const openWorkLogAttachment = async (taskId: number, entryId: number, attachmentId: number, filename: string) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+    try {
+      const file = await userDailyTasksApi.openWorkLogAttachment(token, taskId, entryId, attachmentId);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setWorkLogError(cause instanceof Error ? cause.message : 'Unable to download the logbook attachment.');
     }
   };
 
@@ -455,7 +588,9 @@ export const TicketingPortalPage: React.FC = () => {
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token) return navigate('/login', { replace: true });
     setEscalationTask(task);
-    setEscalationAssigneeId('');
+    setEscalationAssigneeIds([]);
+    setEscalationSearch('');
+    setEscalationPickerOpen(false);
     setEscalationError('');
     setEscalationLoading(true);
     try {
@@ -472,8 +607,8 @@ export const TicketingPortalPage: React.FC = () => {
     event.preventDefault();
     const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
     if (!token) return navigate('/login', { replace: true });
-    if (!escalationTask || !escalationAssigneeId) {
-      setEscalationError('Select an engineer to assign this task to.');
+    if (!escalationTask || !escalationAssigneeIds.length) {
+      setEscalationError('Select one or more engineers to assign this task to.');
       return;
     }
     setEscalationSaving(true);
@@ -482,12 +617,15 @@ export const TicketingPortalPage: React.FC = () => {
       const updated = await userDailyTasksApi.escalate(
         token,
         escalationTask.id,
-        Number(escalationAssigneeId)
+        escalationAssigneeIds
       );
       setTasks((current) => current.map((task) => task.id === updated.id ? updated : task));
-      const assigned = updated.assigned_users.find((user) => user.id === Number(escalationAssigneeId));
-      setNotice(`Task assigned to ${assigned?.display_name || 'the selected engineer'}. Your write access is unchanged.`);
+      const assignedNames = updated.assigned_users
+        .filter((user) => escalationAssigneeIds.includes(user.id))
+        .map((user) => user.display_name);
+      setNotice(`Task assigned to ${assignedNames.join(', ') || 'the selected engineers'}. Your write access is unchanged.`);
       setEscalationTask(null);
+      setEscalationPickerOpen(false);
     } catch (cause) {
       setEscalationError(cause instanceof Error ? cause.message : 'Unable to escalate the task.');
     } finally {
@@ -759,12 +897,22 @@ export const TicketingPortalPage: React.FC = () => {
   };
   const dailyTasks = tasks.filter((task) => !task.is_allotted);
   const allottedTasks = tasks.filter((task) => task.is_allotted);
+  const availableAllottedTasks = allottedTasks.filter((task) => task.can_edit && !task.is_critical_incident);
   const criticalTasks = tasks.filter((task) => task.is_critical_incident);
   const visibleTasks = dailyTasks.filter(matchesTaskFilters);
   const visibleAllottedTasks = allottedTasks.filter(matchesTaskFilters);
   const visibleCriticalTasks = criticalTasks.filter(matchesTaskFilters);
   const dashboardTasks = activeSection === 'critical' ? criticalTasks : dailyTasks;
   const visibleDashboardTasks = activeSection === 'critical' ? visibleCriticalTasks : visibleTasks;
+  const workDescriptionLetters = letterCount(draft?.work_description || '');
+  const remarksLetters = letterCount(draft?.remarks || '');
+  const availableEscalationUsers = escalationTask
+    ? escalationUsers.filter((user) => !escalationTask.assigned_users.some((assigned) => assigned.id === user.id))
+    : [];
+  const matchingEscalationUsers = availableEscalationUsers.filter((user) => {
+    const query = escalationSearch.trim().toLowerCase();
+    return !query || `${user.display_name} ${user.email}`.toLowerCase().includes(query);
+  });
   const inProgressCount = dashboardTasks.filter((task) => task.status === 'in_progress').length;
   const blockedCount = dashboardTasks.filter((task) => task.status === 'blocked').length;
   const closedCount = dashboardTasks.filter((task) => task.status === 'closed').length;
@@ -792,6 +940,15 @@ export const TicketingPortalPage: React.FC = () => {
           <span className="ticket-auth-logo">TV</span>
           <span>Tyrone Daily Tasks</span>
         </Link>
+        <DailyTaskNotifications
+          audience="user"
+          token={window.localStorage.getItem(TICKETING_TOKEN_KEY)}
+          viewerKey={String(identity.id)}
+          onSelectTask={(task) => {
+            selectSection(task.is_critical_incident ? 'critical' : task.is_allotted ? 'allotted' : 'tasks');
+            setSearch(task.task);
+          }}
+        />
         <details className="ticket-portal-profile">
           <summary className="ticket-portal-profile-trigger" aria-label="Open user profile">
             <span className="ticket-portal-profile-avatar">{identity.display_name.trim().slice(0, 1).toUpperCase() || 'U'}</span>
@@ -852,17 +1009,17 @@ export const TicketingPortalPage: React.FC = () => {
               <div className="work-allotted-table-wrap">
                 <table className="work-allotted-table">
                   <thead><tr>
-                    <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Client Details</th>
+                    <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Mail Subject</th><th scope="col">Work Description</th>
                       <th scope="col">Priority</th><th scope="col">Critical Incident</th><th scope="col">Escalation</th><th scope="col">Status</th><th scope="col">Remarks</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
                   </tr></thead>
                   <tbody>
-                    {tasksLoading ? <tr><td colSpan={10} className="work-allotted-empty">Loading assigned work...</td></tr>
+                    {tasksLoading ? <tr><td colSpan={11} className="work-allotted-empty">Loading assigned work...</td></tr>
                       : visibleAllottedTasks.length ? visibleAllottedTasks.map((task) => (
                         <tr key={task.id}>
-                          <td>{task.validation_check_id ?? task.sr_id ?? '—'}</td>
+                          <td>{task.sr_id || task.validation_check?.validation_id || '—'}</td>
                           <td>{task.task}</td>
                           <td>
-                            {task.client_details || '—'}
+                            {task.mail_subject || task.client_details || '—'}
                             {task.attachments.map((attachment) => <button
                               key={attachment.id}
                               type="button"
@@ -870,6 +1027,7 @@ export const TicketingPortalPage: React.FC = () => {
                               onClick={() => void openTaskAttachment(task.id, attachment.id, attachment.filename)}
                             >{attachment.filename}</button>)}
                           </td>
+                          <td>{task.work_description || '—'}</td>
                           <td><span className={`daily-task-priority ${task.priority}`}>{DAILY_TASK_PRIORITY_LABELS[task.priority]}</span></td>
                           <td>{task.is_critical_incident ? <span className="daily-task-critical-badge">Critical</span> : '—'}</td>
                           <td>{task.is_escalated ? <span className="daily-task-escalation-badge">Escalated</span> : '—'}</td>
@@ -889,7 +1047,8 @@ export const TicketingPortalPage: React.FC = () => {
                           <td>{task.remarks}</td>
                           <td>{new Date(`${task.task_date}T00:00:00`).toLocaleDateString()}</td>
                           <td>
-                            <button type="button" onClick={() => void openStatusLogbook(task)}>Logbook</button>
+                            <button type="button" className="daily-task-progress-trigger" aria-label={`Review progress for ${task.task}`} title="Review task progress" onClick={() => void openTaskProgress(task)}><DailyTaskInfoIcon /></button>
+                            <button type="button" className="daily-task-logbook-trigger" onClick={() => void openTaskWorkLogbook(task)}>Logs</button>
                             <button type="button" onClick={() => void openChecklist(task)}>View</button>
                             {task.can_edit ? <>
                               <button type="button" onClick={() => openTaskForm(task)}>Edit</button>
@@ -897,7 +1056,7 @@ export const TicketingPortalPage: React.FC = () => {
                             </> : null}
                           </td>
                         </tr>
-                      )) : <tr><td colSpan={10} className="work-allotted-empty">
+                      )) : <tr><td colSpan={11} className="work-allotted-empty">
                         {allottedTasks.length ? 'No assigned work matches your filters.' : 'No work has been allotted to you yet.'}
                       </td></tr>}
                   </tbody>
@@ -906,9 +1065,9 @@ export const TicketingPortalPage: React.FC = () => {
             </section>
           ) : activeSection === 'tasks' || activeSection === 'critical' ? (
             <>
-        <p className="ticket-auth-kicker">{activeSection === 'critical' ? 'INCIDENT MANAGEMENT' : 'TICKETING ACCOUNT'}</p>
-        <h1>{activeSection === 'critical' ? 'Critical Incidents' : 'My Daily Tasks'}</h1>
-        <p className="ticket-portal-email">{activeSection === 'critical' ? 'Report and track critical issues.' : `Signed in as ${identity.email}`}</p>
+        {/* <p className="ticket-auth-kicker">{activeSection === 'critical' ? 'INCIDENT MANAGEMENT' : 'TICKETING ACCOUNT'}</p> */}
+        {/* <h1>{activeSection === 'critical' ? 'Critical Incidents' : 'My Daily Tasks'}</h1> */}
+        {/* <p className="ticket-portal-email">{activeSection === 'critical' ? 'Report and track critical issues.' : `Signed in as ${identity.email}`}</p> */}
         <section className="daily-tasks-dashboard" aria-label={activeSection === 'critical' ? 'Critical incidents' : 'My daily tasks'}>
           <header className="daily-tasks-hero">
             <div><h2>{activeSection === 'critical' ? 'Critical Incidents' : 'My Daily Tasks'}</h2><p>{activeSection === 'critical' ? 'Capture urgent problems and attach supporting files.' : 'Track support tickets and update your daily progress.'}</p></div>
@@ -943,19 +1102,20 @@ export const TicketingPortalPage: React.FC = () => {
                     <span className={`daily-task-priority ${task.priority}`}>{DAILY_TASK_PRIORITY_LABELS[task.priority]}</span>
                     {task.is_critical_incident ? <span className="daily-task-critical-badge">Critical Incident</span> : null}
                     {task.is_escalated ? <span className="daily-task-escalation-badge">Escalated</span> : null}
-                    {task.validation_check_id || task.sr_id ? <span className="daily-task-sr">
-                      {task.validation_check_id ? `Validation ID ${task.validation_check_id}` : task.sr_id}
+                    {task.sr_id || task.validation_check?.validation_id ? <span className="daily-task-sr">
+                      Validation ID {task.sr_id || task.validation_check?.validation_id}
                     </span> : null}
                     {task.total_checklist_items ? <span className="daily-task-checklist-progress">{task.completed_checklist_items}/{task.total_checklist_items} checklist items</span> : null}
                   </div>
                   <p className="daily-task-assignees">Assigned to: {task.assigned_users.map((assignedUser) => assignedUser.display_name).join(', ')}</p>
                   {task.client_details ? <p>{task.client_details}</p> : null}
-                  <p className="daily-task-remarks">{task.remarks}</p>
+                  <p className="daily-task-remarks"><strong>Remarks</strong>{task.remarks}</p>
                 </div>
                 <aside><span>Date</span><strong>{new Date(`${task.task_date}T00:00:00`).toLocaleDateString()}</strong></aside>
                 <div className="daily-task-actions">
-                  <button type="button" onClick={() => void openStatusLogbook(task)}>Logbook</button>
-                  <button type="button" onClick={() => void openChecklist(task)}>View</button>
+                  <button type="button" className="daily-task-progress-trigger" aria-label={`Review progress for ${task.task}`} title="Review task progress" onClick={() => void openTaskProgress(task)}><DailyTaskInfoIcon /></button>
+                  <button type="button" className="daily-task-logbook-trigger" onClick={() => void openTaskWorkLogbook(task)}>Logs</button>
+                  {/* <button type="button" onClick={() => void openChecklist(task)}>View</button> */}
                   {task.can_edit ? <>
                     <button type="button" onClick={() => openTaskForm(task)}>Edit</button>
                     <button type="button" onClick={() => void openEscalationForm(task)}>Escalate</button>
@@ -1031,32 +1191,22 @@ export const TicketingPortalPage: React.FC = () => {
                 : editingTask?.is_allotted ? 'Update your assigned task details.' : 'Log a ticket from your manager and track its progress.'}</p></div>
               <button type="button" aria-label="Close" onClick={() => { setDraft(null); setEditingTask(null); }}>×</button></header>
             <form onSubmit={(event) => void saveTask(event)}>
+              {!draft.is_critical_incident ? <label>Work Allotted / Validation ID
+                <DailyTaskAllottedWorkCombobox
+                  id="user-daily-task-reference"
+                  srId={draft.sr_id}
+                  required={!editingTask && availableAllottedTasks.length > 0}
+                  selectedTaskId={selectedAllottedTaskId}
+                  tasks={availableAllottedTasks}
+                  onChange={({ srId, taskId }) => selectAllottedTask(taskId, srId)}
+                />
+                <small>Search assigned work or enter a Validation ID. Selecting assigned work fills its task details.</small>
+              </label> : null}
               <label>{draft.is_critical_incident ? 'Incident Title' : editingTask?.is_allotted ? 'Task Name' : 'Task'} *<span></span><input required maxLength={5000} placeholder={draft.is_critical_incident ? 'Enter incident title' : editingTask?.is_allotted ? 'Enter task name' : 'Enter task description'} value={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.value })} /></label>
               <label>Priority<select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as DailyTaskPriority })}>
                 <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option>
               </select></label>
-              <label>SR-ID / Validation ID
-                <DailyTaskReferenceCombobox
-                  id="user-daily-task-reference"
-                  srId={draft.sr_id}
-                  validationCheckId={draft.validation_check_id}
-                  checks={validationChecks}
-                  onChange={({ srId, validationCheckId }) => setDraft({
-                    ...draft,
-                    sr_id: srId,
-                    validation_check_id: validationCheckId,
-                  })}
-                />
-              </label>
-              {validationChecks.find((check) => check.id === draft.validation_check_id) ? (() => {
-                const check = validationChecks.find((item) => item.id === draft.validation_check_id)!;
-                return <div className="daily-task-validation-details">
-                  <strong>{check.test_item}</strong>
-                  <span>{[check.sheet_name, check.category, check.subcategory, check.platform_model].filter(Boolean).join(' · ')}</span>
-                  {check.description ? <p>{check.description}</p> : null}
-                </div>;
-              })() : null}
-              <label>Client Details<input maxLength={5000} placeholder="Enter client details" value={draft.client_details || ''} onChange={(event) => setDraft({ ...draft, client_details: event.target.value })} /></label>
+              <label>Mail Subject<input maxLength={5000} placeholder="Enter email subject line" value={draft.mail_subject || draft.client_details || ''} onChange={(event) => setDraft({ ...draft, mail_subject: event.target.value, client_details: event.target.value })} /></label>
               <label>Attachments (optional)<input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
@@ -1064,7 +1214,36 @@ export const TicketingPortalPage: React.FC = () => {
                 onChange={(event) => setAttachmentFiles(Array.from(event.currentTarget.files || []))}
               /></label>
               {attachmentFiles.length ? <span className="daily-task-selected-files">{attachmentFiles.map((file) => file.name).join(', ')}</span> : null}
-              <label>{draft.is_critical_incident ? 'Incident Details' : 'Remarks'} *<span></span><textarea required rows={4} maxLength={10000} placeholder={draft.is_critical_incident ? 'Describe the impact and actions taken...' : 'Enter remarks...'} value={draft.remarks} onChange={(event) => setDraft({ ...draft, remarks: event.target.value })} /></label>
+              <label>
+                {draft.is_critical_incident ? 'Work Description (optional)' : 'Work Description (minimum 50 letters) *'}
+                <textarea
+                  rows={3}
+                  maxLength={10000}
+                  required={!draft.is_critical_incident}
+                  placeholder="Describe the work performed..."
+                  value={draft.work_description || ''}
+                  onChange={(event) => setDraft({ ...draft, work_description: event.target.value })}
+                  aria-invalid={!draft.is_critical_incident && workDescriptionLetters < 50}
+                />
+                <small className={!draft.is_critical_incident && workDescriptionLetters < 50 ? 'daily-task-letter-count is-under-minimum' : 'daily-task-letter-count'}>
+                  {workDescriptionLetters}{draft.is_critical_incident ? ' letters' : ' / 50 letters minimum'}
+                </small>
+              </label>
+              <label>
+                {draft.is_critical_incident ? 'Incident Details (minimum 50 letters) *' : 'Remarks *'}<span></span>
+                <textarea
+                  required
+                  rows={4}
+                  maxLength={10000}
+                  placeholder={draft.is_critical_incident ? 'Describe the impact and actions taken...' : 'Enter remarks...'}
+                  value={draft.remarks}
+                  onChange={(event) => setDraft({ ...draft, remarks: event.target.value })}
+                  aria-invalid={draft.is_critical_incident && remarksLetters < 50}
+                />
+                {draft.is_critical_incident ? <small className={remarksLetters < 50 ? 'daily-task-letter-count is-under-minimum' : 'daily-task-letter-count'}>
+                  {remarksLetters} / 50 letters minimum
+                </small> : null}
+              </label>
               <label>Status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DailyTaskStatus })}>
                 {editingTask?.is_allotted ? (
                   <><option value="closed">Completed</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="not_started">Not Started</option></>
@@ -1074,7 +1253,7 @@ export const TicketingPortalPage: React.FC = () => {
               </select></label>
               <label>{editingTask?.is_allotted ? 'Assigned Date' : 'Date'}<input type="date" required value={draft.task_date} onChange={(event) => setDraft({ ...draft, task_date: event.target.value })} /></label>
               {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
-              <footer><button type="button" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button><button type="submit" disabled={saving}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Submit Task'}</button></footer>
+              <footer><button type="button" onClick={() => { setDraft(null); setEditingTask(null); }}>Cancel</button><button type="submit" disabled={saving || (draft.is_critical_incident ? remarksLetters < 50 : workDescriptionLetters < 50)}>{saving ? 'Saving...' : editingTask ? 'Save Task' : 'Submit Task'}</button></footer>
             </form>
           </section>
         </div>
@@ -1085,61 +1264,137 @@ export const TicketingPortalPage: React.FC = () => {
             <header>
               <div>
                 <h2 id="daily-task-escalation-title">Escalate Task</h2>
-                <p>Assign this task to another engineer. You will keep write access.</p>
+                <p>Assign this task to one or more engineers. You will keep write access.</p>
               </div>
               <button type="button" aria-label="Close escalation form" onClick={() => setEscalationTask(null)}>×</button>
             </header>
             <form onSubmit={(event) => void saveEscalation(event)}>
-              <label>Assign to *
-                <select
-                  required
-                  value={escalationAssigneeId}
-                  disabled={escalationLoading || escalationSaving}
-                  onChange={(event) => setEscalationAssigneeId(event.target.value)}
-                >
-                  <option value="">{escalationLoading ? 'Loading engineers...' : 'Select an engineer'}</option>
-                  {escalationUsers
-                    .filter((user) => !escalationTask.assigned_users.some((assigned) => assigned.id === user.id))
-                    .map((user) => <option key={user.id} value={user.id}>{user.display_name} · {user.email}</option>)}
-                </select>
-              </label>
-              {!escalationLoading && !escalationError && !escalationUsers.some(
-                (user) => !escalationTask.assigned_users.some((assigned) => assigned.id === user.id)
-              ) ? <p className="daily-task-escalation-empty">No additional engineers are available to assign.</p> : null}
+              <div className="daily-task-escalation-field">
+                <span id="daily-task-escalation-users-label">Assigned Users *</span>
+                <div className="daily-task-escalation-picker" ref={escalationPickerRef}>
+                  <div className={`daily-task-escalation-control ${escalationPickerOpen ? 'is-open' : ''}`}>
+                    <div className="daily-task-escalation-selected">
+                      {escalationUsers.filter((user) => escalationAssigneeIds.includes(user.id)).map((user) => (
+                        <button
+                          key={user.id}
+                          type="button"
+                          aria-label={`Remove ${user.display_name}`}
+                          disabled={escalationSaving}
+                          onClick={() => setEscalationAssigneeIds((current) => current.filter((id) => id !== user.id))}
+                        >{user.display_name}<span aria-hidden="true">×</span></button>
+                      ))}
+                      <input
+                        type="search"
+                        role="combobox"
+                        aria-label="Search assigned users"
+                        aria-autocomplete="list"
+                        aria-expanded={escalationPickerOpen}
+                        aria-controls="daily-task-escalation-options"
+                        autoComplete="off"
+                        disabled={escalationLoading || escalationSaving}
+                        value={escalationSearch}
+                        placeholder={escalationAssigneeIds.length ? 'Search users...' : 'Search or select users'}
+                        onFocus={() => setEscalationPickerOpen(true)}
+                        onChange={(event) => {
+                          setEscalationSearch(event.target.value);
+                          setEscalationPickerOpen(true);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') setEscalationPickerOpen(false);
+                          if (event.key === 'Enter' && escalationPickerOpen) event.preventDefault();
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="daily-task-escalation-toggle"
+                      aria-label={escalationPickerOpen ? 'Close user options' : 'Show user options'}
+                      aria-expanded={escalationPickerOpen}
+                      disabled={escalationLoading || escalationSaving}
+                      onClick={() => setEscalationPickerOpen((open) => !open)}
+                    >⌄</button>
+                  </div>
+                  {escalationPickerOpen ? (
+                    <div
+                      className="daily-task-escalation-options"
+                      id="daily-task-escalation-options"
+                      role="listbox"
+                      aria-label="Assigned users"
+                      aria-multiselectable="true"
+                    >
+                      {escalationLoading ? <p>Loading engineers...</p> : matchingEscalationUsers.length ? matchingEscalationUsers.map((user) => {
+                        const selected = escalationAssigneeIds.includes(user.id);
+                        return <label key={user.id} role="option" aria-selected={selected}>
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            disabled={escalationSaving}
+                            onChange={(event) => {
+                              const checked = event.currentTarget.checked;
+                              setEscalationAssigneeIds((current) =>
+                                checked
+                                  ? [...current, user.id]
+                                  : current.filter((id) => id !== user.id)
+                              );
+                            }}
+                          />
+                          <span><strong>{user.display_name}</strong><small>{user.email}</small></span>
+                        </label>;
+                      }) : <p>{availableEscalationUsers.length ? 'No users match your search.' : 'No additional engineers are available.'}</p>}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
               {escalationError ? <div className="ticket-auth-message error" role="alert">{escalationError}</div> : null}
               <footer>
                 <button type="button" disabled={escalationSaving} onClick={() => setEscalationTask(null)}>Cancel</button>
-                <button type="submit" disabled={escalationSaving || escalationLoading || !escalationAssigneeId}>
-                  {escalationSaving ? 'Assigning...' : 'Assign Engineer'}
+                <button type="submit" disabled={escalationSaving || escalationLoading || !escalationAssigneeIds.length}>
+                  {escalationSaving ? 'Assigning...' : 'Assign Engineers'}
                 </button>
               </footer>
             </form>
           </section>
         </div>
       ) : null}
-      {logbookTask ? (
+      {progressTask ? (
         <div className="daily-task-modal-backdrop" role="presentation">
-          <section className="daily-task-modal daily-task-logbook-modal" role="dialog" aria-modal="true" aria-labelledby="daily-task-logbook-title">
+          <section className="daily-task-modal daily-task-logbook-modal" role="dialog" aria-modal="true" aria-labelledby="daily-task-progress-title">
             <header>
               <div>
-                <h2 id="daily-task-logbook-title">Status Logbook</h2>
-                <p>{logbookTask.task}</p>
+                <h2 id="daily-task-progress-title"><DailyTaskInfoIcon />Task Progress</h2>
+                <p>{progressTask.task}</p>
               </div>
-              <button type="button" aria-label="Close status logbook" onClick={() => setLogbookTask(null)}>×</button>
+              <button type="button" aria-label="Close task progress" onClick={() => setProgressTask(null)}>×</button>
             </header>
-            {statusLogLoading ? <p className="daily-task-empty">Loading status history...</p> : null}
-            {statusLogError ? <div className="ticket-auth-message error" role="alert">{statusLogError}</div> : null}
-            {!statusLogLoading && !statusLogError && !statusLogEntries.length
-              ? <p className="daily-task-empty">No status changes have been recorded yet.</p>
-              : null}
-            {statusLogEntries.length ? <ol className="daily-task-logbook">
-              {statusLogEntries.map((entry) => <li key={entry.id}>
-                <strong>{DAILY_TASK_STATUS_LABELS[entry.from_status]} → {DAILY_TASK_STATUS_LABELS[entry.to_status]}</strong>
-                <span>Updated by {entry.actor_name}</span>
-                <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>
-              </li>)}
-            </ol> : null}
-            <footer><button type="button" onClick={() => setLogbookTask(null)}>Close</button></footer>
+            <DailyTaskActivityTimeline
+              entries={statusLogEntries}
+              loading={statusLogLoading}
+              error={statusLogError}
+            />
+            <footer><button type="button" onClick={() => setProgressTask(null)}>Close</button></footer>
+          </section>
+        </div>
+      ) : null}
+      {workLogTask ? (
+        <div className="daily-task-modal-backdrop daily-task-work-log-backdrop" role="presentation">
+          <section className="daily-task-modal daily-task-logbook-modal daily-task-work-log-modal" role="dialog" aria-modal="true" aria-labelledby="daily-task-logbook-title">
+            <header>
+              <div>
+                <h2 id="daily-task-logbook-title">Task Logbook</h2>
+                <p>{workLogTask.task}</p>
+              </div>
+              <button type="button" aria-label="Close task logbook" onClick={() => setWorkLogTask(null)}>×</button>
+            </header>
+            <DailyTaskWorkLogbook
+              entries={workLogEntries}
+              loading={workLogLoading}
+              error={workLogError}
+              canAdd={workLogTask.can_edit}
+              onAdd={addTaskWorkLog}
+              onOpenAttachment={(entryId, attachmentId, filename) =>
+                void openWorkLogAttachment(workLogTask.id, entryId, attachmentId, filename)}
+            />
+            <footer><button type="button" onClick={() => setWorkLogTask(null)}>Close</button></footer>
           </section>
         </div>
       ) : null}

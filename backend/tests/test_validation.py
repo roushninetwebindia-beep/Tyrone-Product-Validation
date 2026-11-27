@@ -46,7 +46,7 @@ class ValidationWorkbookTests(unittest.TestCase):
         sheet = workbook.active
         sheet.title = "Master Checklist"
         sheet.append(["Master Validation Checklist"])
-        sheet.append(["Category", "Subcategory", "Test Item", "Description", "Done", "Result", "Engineer", "Date", "Platform", "Remarks"])
+        sheet.append(["Category", "Subcategory", "Test Item", "Description", "Done", "Result", "Engineer", "Date", "Platform", "Remarks", "SR-ID"])
         for row in rows:
             sheet.append(row)
         contents = BytesIO()
@@ -56,7 +56,7 @@ class ValidationWorkbookTests(unittest.TestCase):
 
     def test_parses_check_rows_and_preserves_result_fields(self):
         checks = _workbook_checks(self.make_workbook([
-            ["Board", "Power", "Power on", "Verify startup", 1, "Pass", "Taylor", None, "MBD-X", "Stable"],
+            ["Board", "Power", "Power on", "Verify startup", 1, "Pass", "Taylor", None, "MBD-X", "Stable", "VAL-001"],
             ["Board", "Memory", "DIMM detection", "Check all slots", 0, "Pending", None, None, None, None],
         ]))
 
@@ -65,6 +65,7 @@ class ValidationWorkbookTests(unittest.TestCase):
         self.assertEqual(checks[0]["result"], "Pass")
         self.assertTrue(checks[0]["is_done"])
         self.assertEqual(checks[0]["platform_model"], "MBD-X")
+        self.assertEqual(checks[0]["validation_id"], "VAL-001")
         self.assertFalse(checks[1]["is_done"])
         self.assertEqual(checks[1]["result"], "Pending")
 

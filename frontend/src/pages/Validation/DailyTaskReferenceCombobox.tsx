@@ -11,7 +11,7 @@ type Props = {
 };
 
 const optionLabel = (check: DailyTaskValidationCheck) =>
-  `#${check.id} · ${check.test_item}`;
+  check.validation_id ? `${check.validation_id} · ${check.test_item}` : check.test_item;
 
 const DailyTaskReferenceCombobox: React.FC<Props> = ({
   id,
@@ -45,7 +45,7 @@ const DailyTaskReferenceCombobox: React.FC<Props> = ({
     const normalizedQuery = query.trim().replace(/^#/, '').replace(/[·]/g, ' ').replace(/\s+/g, ' ').toLowerCase();
     const matches = normalizedQuery
       ? checks.filter((check) => [
-        String(check.id),
+        check.validation_id || '',
         check.test_item,
         check.sheet_name,
         check.category,
@@ -59,18 +59,19 @@ const DailyTaskReferenceCombobox: React.FC<Props> = ({
   const selectCheck = (check: DailyTaskValidationCheck) => {
     setQuery(optionLabel(check));
     setOpen(false);
-    onChange({ srId: String(check.id), validationCheckId: check.id });
+    onChange({ srId: check.validation_id || '', validationCheckId: check.id });
   };
 
   const handleInputChange = (value: string) => {
     setQuery(value);
     setActiveIndex(0);
     setOpen(true);
+    const normalizedValue = value.trim().replace(/^#/, '').toLowerCase();
     const exactCheck = checks.find((check) =>
-      String(check.id) === value.trim() || `#${check.id}` === value.trim()
+      check.validation_id?.toLowerCase() === normalizedValue
     );
     onChange({
-      srId: exactCheck ? String(exactCheck.id) : value,
+      srId: exactCheck ? exactCheck.validation_id || '' : value,
       validationCheckId: exactCheck?.id ?? null,
     });
   };
@@ -133,7 +134,7 @@ const DailyTaskReferenceCombobox: React.FC<Props> = ({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => selectCheck(check)}
             >
-              <span className="daily-task-reference-option-id">#{check.id}</span>
+              <span className="daily-task-reference-option-id">{check.validation_id || 'No V-ID'}</span>
               <span className="daily-task-reference-option-copy">
                 <strong>{check.test_item}</strong>
                 <small>{[check.sheet_name, check.category, check.subcategory].filter(Boolean).join(' · ')}</small>

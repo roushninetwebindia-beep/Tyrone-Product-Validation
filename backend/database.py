@@ -174,6 +174,33 @@ def ensure_daily_task_escalated_column():
             )
 
 
+def ensure_daily_task_mail_subject_and_work_description_columns():
+    """Add mail subject and work-description fields to existing task tables."""
+    if "daily_tasks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("daily_tasks")}
+    with engine.begin() as conn:
+        if "mail_subject" not in column_names:
+            conn.exec_driver_sql("ALTER TABLE daily_tasks ADD COLUMN mail_subject TEXT NULL")
+            conn.exec_driver_sql(
+                "UPDATE daily_tasks SET mail_subject = client_details WHERE mail_subject IS NULL"
+            )
+        if "work_description" not in column_names:
+            conn.exec_driver_sql("ALTER TABLE daily_tasks ADD COLUMN work_description TEXT NULL")
+
+
+def ensure_validation_check_external_id_column():
+    """Store the Validation ID imported from the validation workbook."""
+    if "validation_checks" not in inspect(engine).get_table_names():
+        return
+
+    column_names = {column["name"] for column in inspect(engine).get_columns("validation_checks")}
+    if "validation_id" not in column_names:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE validation_checks ADD COLUMN validation_id VARCHAR(150) NULL")
+
+
 def ensure_daily_task_critical_incident_column():
     """Mark existing daily tasks as non-critical by default."""
     if "daily_tasks" not in inspect(engine).get_table_names():
@@ -197,3 +224,28 @@ def ensure_daily_task_checklist_process_columns():
         if "process" not in column_names:
             with engine.begin() as conn:
                 conn.exec_driver_sql(f"ALTER TABLE {table_name} ADD COLUMN process TEXT NULL")
+
+
+def ensure_daily_task_activity_log_retention():
+    """Keep task activity entries when a task is deleted."""
+    table_name = "daily_task_activity_logs"
+    if engine.dialect.name != "mysql" or table_name not in inspect(engine).get_table_names():
+        return
+
+    activity_foreign_keys = [
+        foreign_key
+        for foreign_key in inspect(engine).get_foreign_keys(table_name)
+        if foreign_key.get("referred_table") == "daily_tasks"
+        and foreign_key.get("constrained_columns") == ["task_id"]
+    ]
+    if not activity_foreign_keys:
+        return
+
+    with engine.begin() as conn:
+        for foreign_key in activity_foreign_keys:
+            name = foreign_key.get("name")
+            if name:
+                escaped_name = name.replace("`", "``")
+                conn.exec_driver_sql(
+                    f"ALTER TABLE {table_name} DROP FOREIGN KEY `{escaped_name}`"
+                )

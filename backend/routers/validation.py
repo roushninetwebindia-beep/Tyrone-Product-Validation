@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from io import BytesIO
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -34,6 +35,7 @@ class ValidationUpdate(BaseModel):
 
 
 class ValidationCreate(BaseModel):
+    validation_id: str | None = Field(default=None, max_length=150)
     sheet_name: str = Field(min_length=1, max_length=100)
     category: str = Field(default="", max_length=150)
     subcategory: str = Field(default="", max_length=150)
@@ -56,6 +58,7 @@ class ValidationAdminUpdate(ValidationCreate):
 def _serialize(check: ValidationCheck) -> dict[str, object]:
     return {
         "id": check.id,
+        "validation_id": check.validation_id,
         "sheet_name": check.sheet_name,
         "category": check.category,
         "subcategory": check.subcategory,
@@ -80,6 +83,16 @@ def _parse_date(value: object) -> str | None:
         return None
     if isinstance(value, (datetime, date)):
         return value.isoformat()
+    return str(value).strip() or None
+
+
+def _parse_validation_id(value: object, number_format: str = "") -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)) and float(value).is_integer():
+        number = str(int(value))
+        zero_format = number_format.split(";")[0]
+        return number.zfill(len(zero_format)) if re.fullmatch(r"0+", zero_format) else number
     return str(value).strip() or None
 
 
@@ -118,16 +131,47 @@ def _workbook_checks(contents: bytes) -> list[dict[str, object]]:
             if header_row is None:
                 continue
 
+            header_width = max(10, min(sheet.max_column, 30))
+            headers = next(sheet.iter_rows(
+                min_row=header_row,
+                max_row=header_row,
+                min_col=1,
+                max_col=header_width,
+                values_only=True,
+            ))
+            normalized_headers = [
+                "".join(character for character in str(value or "").lower() if character.isalnum())
+                for value in headers
+            ]
+            validation_id_column = next(
+                (index for index, value in enumerate(normalized_headers) if value == "srid"),
+                None,
+            )
+            if validation_id_column is None:
+                validation_id_column = next(
+                    (index for index, value in enumerate(normalized_headers) if value == "validationid"),
+                    None,
+                )
+            if validation_id_column is None:
+                validation_id_column = next(
+                    (index for index, value in enumerate(normalized_headers) if value in {"sridvalidationid", "validationidsrid"}),
+                    None,
+                )
+
             for row_number, row in enumerate(
-                sheet.iter_rows(min_row=header_row + 1, min_col=1, max_col=10, values_only=True),
+                sheet.iter_rows(min_row=header_row + 1, min_col=1, max_col=header_width),
                 header_row + 1,
             ):
-                cells = list(row) + [None] * (10 - len(row))
+                cells = [cell.value for cell in row] + [None] * (header_width - len(row))
                 test_item = str(cells[2] or "").strip()
                 if not test_item:
                     continue
 
                 checks.append({
+                    "validation_id": _parse_validation_id(
+                        cells[validation_id_column],
+                        row[validation_id_column].number_format,
+                    ) if validation_id_column is not None else None,
                     "sheet_name": sheet.title,
                     "category": str(cells[0] or "").strip(),
                     "subcategory": str(cells[1] or "").strip(),

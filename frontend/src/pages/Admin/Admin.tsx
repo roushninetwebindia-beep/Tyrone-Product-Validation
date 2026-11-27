@@ -4,6 +4,7 @@ import { api, clearAdminToken, getAdminToken, getApiUrl } from './api';
 import UserManagement from './UserManagement';
 import AdminValidation from './AdminValidation';
 import CommandReference from '../Validation/CommandReference';
+import DailyTaskNotifications from '../Validation/DailyTaskNotifications';
 //@ts-ignore
 import './Admin.css';
 
@@ -870,6 +871,12 @@ const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
             {/* <div className="admin-status-dot" /> */}
             {/* <span className="admin-status-text">Backend Connected</span> */}
           </div>
+          <DailyTaskNotifications
+            audience="admin"
+            token={getAdminToken()}
+            viewerKey={adminProfile?.username || 'admin'}
+            onSelectTask={() => { void handleSelectModule('validation'); }}
+          />
           <details className="admin-profile-menu">
             <summary className="admin-profile-trigger" aria-label="Open admin profile">
               <span className="admin-profile-avatar">{adminProfile?.username.slice(0, 1).toUpperCase() || 'A'}</span>
