@@ -44,13 +44,13 @@ const autoCorrectText = (value: string) =>
     .replace(/([.!?]\s*)([a-z])/g, (_, separator: string, letter: string) => `${separator}${letter.toUpperCase()}`);
 
 const letterCount = (value: string) => value.match(/\p{L}/gu)?.length ?? 0;
-const delayedTaskLabel = (task: DailyTask, now: number) => {
-  if (task.status === 'closed') return null;
-  const assignedAt = new Date(`${task.task_date}T00:00:00`).getTime();
-  const ageHours = (now - assignedAt) / 36e5;
-  if (!Number.isFinite(assignedAt) || ageHours < 24) return null;
-  return ageHours >= 15 * 24 ? 'Delayed 15+ days' : 'Delayed 24+ hours';
-};
+// const delayedTaskLabel = (task: DailyTask, now: number) => {
+//   if (task.status === 'closed') return null;
+//   const assignedAt = new Date(`${task.task_date}T00:00:00`).getTime();
+//   const ageHours = (now - assignedAt) / 36e5;
+//   if (!Number.isFinite(assignedAt) || ageHours < 24) return null;
+//   return ageHours >= 15 * 24 ? 'Delayed 15+ days' : 'Delayed 24+ hours';
+// };
 const newTaskDraft = (isCriticalIncident = false): AdminTaskDraft => {
   const now = new Date();
   return {
@@ -460,23 +460,23 @@ const AdminValidation: React.FC = () => {
     }
   };
 
-  const openTaskChecklist = async (task: DailyTask) => {
-    const token = getAdminToken();
-    if (!token) {
-      setError('Admin session expired. Sign in again to view checklist progress.');
-      return;
-    }
-    setTaskChecklist(null);
-    setError('');
-    try {
-      const result = await adminDailyTasksApi.checklist(token, task.id);
-      setTaskChecklist(result);
-      setChecklistSheet('Master Checklist');
-      setDownloadFiles({});
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to load checklist progress.');
-    }
-  };
+  // const openTaskChecklist = async (task: DailyTask) => {
+  //   const token = getAdminToken();
+  //   if (!token) {
+  //     setError('Admin session expired. Sign in again to view checklist progress.');
+  //     return;
+  //   }
+  //   setTaskChecklist(null);
+  //   setError('');
+  //   try {
+  //     const result = await adminDailyTasksApi.checklist(token, task.id);
+  //     setTaskChecklist(result);
+  //     setChecklistSheet('Master Checklist');
+  //     setDownloadFiles({});
+  //   } catch (cause) {
+  //     setError(cause instanceof Error ? cause.message : 'Unable to load checklist progress.');
+  //   }
+  // };
 
   const openChecklistDocument = async (
     taskId: number,
