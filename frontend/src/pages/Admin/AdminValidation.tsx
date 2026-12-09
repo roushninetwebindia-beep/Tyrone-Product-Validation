@@ -126,7 +126,15 @@ const AdminValidation: React.FC = () => {
     if (!taskActionsMenu) return;
     const closeMenu = () => setTaskActionsMenu(null);
     const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!taskActionsMenuRef.current?.contains(event.target as Node)) closeMenu();
+      const target = event.target as Node;
+      const trigger = target instanceof Element
+        ? target.closest<HTMLElement>('[data-task-actions-trigger]')
+        : null;
+      if (
+        taskActionsMenuRef.current?.contains(target)
+        || trigger?.dataset.taskActionsTrigger === String(taskActionsMenu.taskId)
+      ) return;
+      closeMenu();
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeMenu();
@@ -174,7 +182,7 @@ const AdminValidation: React.FC = () => {
       return;
     }
     const rect = button.getBoundingClientRect();
-    const menuWidth = 180;
+    const menuWidth = 190;
     const menuHeight = 160;
     const opensAbove = rect.bottom + menuHeight + 8 > window.innerHeight;
     setTaskActionsMenu({
@@ -1027,9 +1035,9 @@ const AdminValidation: React.FC = () => {
                     <td><span className={`admin-validation-task-priority ${task.priority}`}>{DAILY_TASK_PRIORITY_LABELS[task.priority]}</span></td>
                     <td>{task.is_critical_incident ? <span className="admin-validation-critical-badge">Critical</span> : '—'}</td>
                     <td>{task.is_escalated ? <span className="admin-validation-escalation-badge">Escalated</span> : '—'}</td>
-                    <td>{task.mail_subject || task.client_details || '—'}</td>
-                    <td>{task.work_description || '—'}</td>
-                    <td className="admin-validation-activity-remarks">{task.remarks || '—'}</td>
+                    <td><span className="admin-validation-task-preview" title={task.mail_subject || task.client_details || undefined}>{task.mail_subject || task.client_details || '—'}</span></td>
+                    <td><span className="admin-validation-task-preview" title={task.work_description || undefined}>{task.work_description || '—'}</span></td>
+                    <td className="admin-validation-activity-remarks"><span className="admin-validation-task-preview" title={task.remarks || undefined}>{task.remarks || '—'}</span></td>
                     <td>{task.total_checklist_items ? `${task.completed_checklist_items}/${task.total_checklist_items} done` : '—'}</td>
                     <td>
                       <span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{taskSection === 'allotted' && task.status === 'closed' ? 'Closed' : DAILY_TASK_STATUS_LABELS[task.status]}</span>
@@ -1042,22 +1050,11 @@ const AdminValidation: React.FC = () => {
                     <td className="admin-validation-activity-actions">
                       <button
                         type="button"
-                        className="admin-validation-logbook-button"
-                        aria-label={`Review progress for ${task.task}`}
-                        title="Review task progress"
-                        onClick={() => void openTaskProgress(task)}
-                      ><DailyTaskInfoIcon /></button>
-                      <button
-                        type="button"
-                        className="admin-validation-logbook-trigger"
-                        onClick={() => void openTaskWorkLogbook(task)}
-                      >Logs</button>
-                      <button
-                        type="button"
                         className="admin-validation-actions-trigger"
                         aria-label={`Actions for ${task.task}`}
                         aria-haspopup="menu"
                         aria-expanded={taskActionsMenu?.taskId === task.id}
+                        data-task-actions-trigger={task.id}
                         title="Actions"
                         onClick={(event) => toggleTaskActionsMenu(task.id, event.currentTarget)}
                       >⋮</button>
@@ -1082,30 +1079,21 @@ const AdminValidation: React.FC = () => {
             aria-label={`Actions for ${task.task}`}
             style={{ top: taskActionsMenu.top, left: taskActionsMenu.left }}
           >
-            {/* <button
-              type="button"
-              role="menuitem"
-              disabled={!task.checklist_workbook_id}
-              onClick={() => { setTaskActionsMenu(null); void openTaskChecklist(task); }}
-            > */}
-              {/* <span aria-hidden="true">▤</span>Validation report */}
-            {/* </button> */}
             <button
               type="button"
-              className="admin-validation-logbook-trigger"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); openEdit(task); }}
-            >Edit</button>
+            >Edit task</button>
             <button
               type="button"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); void openTaskProgress(task); }}
-            ><DailyTaskInfoIcon /></button>
+            >Review progress</button>
             <button
               type="button"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); void openTaskWorkLogbook(task); }}
-            >Logs</button>
+            >Work history</button>
             <button
               type="button"
               role="menuitem"
