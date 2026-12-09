@@ -33,7 +33,7 @@ type ChecklistAddForm = {
   testItem: string;
   description: string;
 };
-type TaskActionsMenu = { taskId: number; top: number; left: number };
+type WorkAllottedActionsMenu = { taskId: number; top: number; left: number };
 
 const letterCount = (value: string) => value.match(/\p{L}/gu)?.length ?? 0;
 
@@ -197,8 +197,8 @@ export const TicketingPortalPage: React.FC = () => {
   const [profileNotice, setProfileNotice] = useState('');
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [selectedAllottedTaskId, setSelectedAllottedTaskId] = useState<number | null>(null);
-  const [taskActionsMenu, setTaskActionsMenu] = useState<TaskActionsMenu | null>(null);
-  const taskActionsMenuRef = useRef<HTMLDivElement>(null);
+  const [workAllottedActionsMenu, setWorkAllottedActionsMenu] = useState<WorkAllottedActionsMenu | null>(null);
+  const workAllottedActionsMenuRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
   const [assigneeFilter, setAssigneeFilter] = useState('all');
@@ -306,16 +306,16 @@ export const TicketingPortalPage: React.FC = () => {
   }, [assigneeFilterOpen]);
 
   useEffect(() => {
-    if (!taskActionsMenu) return;
-    const closeMenu = () => setTaskActionsMenu(null);
+    if (!workAllottedActionsMenu) return;
+    const closeMenu = () => setWorkAllottedActionsMenu(null);
     const closeOnOutsideClick = (event: PointerEvent) => {
       const target = event.target as Node;
       const trigger = target instanceof Element
-        ? target.closest<HTMLElement>('[data-task-actions-trigger]')
+        ? target.closest<HTMLElement>('[data-work-allotted-actions-trigger]')
         : null;
       if (
-        taskActionsMenuRef.current?.contains(target)
-        || trigger?.dataset.taskActionsTrigger === String(taskActionsMenu.taskId)
+        workAllottedActionsMenuRef.current?.contains(target)
+        || trigger?.dataset.workAllottedActionsTrigger === String(workAllottedActionsMenu.taskId)
       ) return;
       closeMenu();
     };
@@ -332,16 +332,16 @@ export const TicketingPortalPage: React.FC = () => {
       window.removeEventListener('scroll', closeMenu, true);
       window.removeEventListener('resize', closeMenu);
     };
-  }, [taskActionsMenu]);
+  }, [workAllottedActionsMenu]);
 
   useLayoutEffect(() => {
-    if (!taskActionsMenu || !taskActionsMenuRef.current) return;
+    if (!workAllottedActionsMenu || !workAllottedActionsMenuRef.current) return;
     const trigger = document.querySelector<HTMLElement>(
-      `[data-task-actions-trigger="${taskActionsMenu.taskId}"]`
+      `[data-work-allotted-actions-trigger="${workAllottedActionsMenu.taskId}"]`
     );
     if (!trigger) return;
     const triggerRect = trigger.getBoundingClientRect();
-    const menuRect = taskActionsMenuRef.current.getBoundingClientRect();
+    const menuRect = workAllottedActionsMenuRef.current.getBoundingClientRect();
     const gap = 4;
     const fitsBelow = triggerRect.bottom + menuRect.height + gap <= window.innerHeight - 8;
     const top = fitsBelow
@@ -351,10 +351,10 @@ export const TicketingPortalPage: React.FC = () => {
       triggerRect.right - menuRect.width,
       window.innerWidth - menuRect.width - 8
     ));
-    if (top !== taskActionsMenu.top || left !== taskActionsMenu.left) {
-      setTaskActionsMenu({ ...taskActionsMenu, top, left });
+    if (top !== workAllottedActionsMenu.top || left !== workAllottedActionsMenu.left) {
+      setWorkAllottedActionsMenu({ ...workAllottedActionsMenu, top, left });
     }
-  }, [taskActionsMenu]);
+  }, [workAllottedActionsMenu]);
 
   useEffect(() => {
     if (!escalationPickerOpen) return undefined;
@@ -379,7 +379,7 @@ export const TicketingPortalPage: React.FC = () => {
 
   const selectSection = (section: 'tasks' | 'allotted' | 'critical' | 'commands' | 'settings') => {
     setActiveSection(section);
-    setTaskActionsMenu(null);
+    setWorkAllottedActionsMenu(null);
     setSearch('');
     setStatusFilter('all');
     setAssigneeFilter('all');
@@ -387,14 +387,14 @@ export const TicketingPortalPage: React.FC = () => {
     if (window.matchMedia('(max-width: 768px)').matches) setSidebarOpen(false);
   };
 
-  const toggleTaskActionsMenu = (taskId: number, button: HTMLButtonElement) => {
-    if (taskActionsMenu?.taskId === taskId) {
-      setTaskActionsMenu(null);
+  const toggleWorkAllottedActionsMenu = (taskId: number, button: HTMLButtonElement) => {
+    if (workAllottedActionsMenu?.taskId === taskId) {
+      setWorkAllottedActionsMenu(null);
       return;
     }
     const rect = button.getBoundingClientRect();
-    const menuWidth = 196;
-    setTaskActionsMenu({
+    const menuWidth = 160;
+    setWorkAllottedActionsMenu({
       taskId,
       top: rect.bottom + 4,
       left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
@@ -1176,14 +1176,14 @@ export const TicketingPortalPage: React.FC = () => {
                           <td><div className="work-allotted-actions">
                             <button
                               type="button"
-                              className="daily-task-actions-trigger"
+                              className="work-allotted-actions-trigger"
                               aria-label={`Actions for ${task.task}`}
                               aria-haspopup="menu"
-                              aria-expanded={taskActionsMenu?.taskId === task.id}
-                              aria-controls={`user-task-actions-${task.id}`}
-                              data-task-actions-trigger={task.id}
+                              aria-expanded={workAllottedActionsMenu?.taskId === task.id}
+                              aria-controls={`work-allotted-actions-${task.id}`}
+                              data-work-allotted-actions-trigger={task.id}
                               title="Actions"
-                              onClick={(event) => toggleTaskActionsMenu(task.id, event.currentTarget)}
+                              onClick={(event) => toggleWorkAllottedActionsMenu(task.id, event.currentTarget)}
                             >⋮</button>
                           </div></td>
                         </tr>
@@ -1254,15 +1254,20 @@ export const TicketingPortalPage: React.FC = () => {
                 <div className="daily-task-actions">
                   <button
                     type="button"
-                    className="daily-task-actions-trigger"
-                    aria-label={`Actions for ${task.task}`}
-                    aria-haspopup="menu"
-                    aria-expanded={taskActionsMenu?.taskId === task.id}
-                    aria-controls={`user-task-actions-${task.id}`}
-                    data-task-actions-trigger={task.id}
-                    title="Actions"
-                    onClick={(event) => toggleTaskActionsMenu(task.id, event.currentTarget)}
-                  >⋮</button>
+                    className="daily-task-progress-trigger"
+                    aria-label={`Review progress for ${task.task}`}
+                    title="Review task progress"
+                    onClick={() => void openTaskProgress(task)}
+                  ><DailyTaskInfoIcon /></button>
+                  <button type="button" className="daily-task-logbook-trigger" onClick={() => void openTaskWorkLogbook(task)}>Logs</button>
+                  {/* <button type="button" onClick={() => void openChecklist(task)}>View</button> */}
+                  {task.can_edit ? <>
+                    <button type="button" onClick={() => openTaskForm(task)}>Edit</button>
+                    <button type="button" onClick={() => void openEscalationForm(task)}>Escalate</button>
+                    <button type="button" onClick={() => void changeTaskStatus(task, task.status === 'closed' ? 'in_progress' : 'closed')}>
+                      {task.status === 'closed' ? 'Reopen' : 'Close'}
+                    </button>
+                  </> : null}
                 </div>
                 {task.attachments.length ? <ul className="daily-task-attachments">
                   {task.attachments.map((attachment) => <li key={attachment.id}>
@@ -1321,32 +1326,24 @@ export const TicketingPortalPage: React.FC = () => {
           )}
         </section>
       </div>
-      {taskActionsMenu ? (() => {
-        const task = tasks.find((entry) => entry.id === taskActionsMenu.taskId);
+      {workAllottedActionsMenu ? (() => {
+        const task = tasks.find((entry) => entry.id === workAllottedActionsMenu.taskId);
         if (!task) return null;
         return createPortal(
           <div
-            ref={taskActionsMenuRef}
-            id={`user-task-actions-${task.id}`}
-            className="daily-task-actions-menu"
+            ref={workAllottedActionsMenuRef}
+            id={`work-allotted-actions-${task.id}`}
+            className="work-allotted-actions-menu"
             role="menu"
             aria-label={`Actions for ${task.task}`}
-            style={{ top: taskActionsMenu.top, left: taskActionsMenu.left }}
+            style={{ top: workAllottedActionsMenu.top, left: workAllottedActionsMenu.left }}
           >
-            <button type="button" role="menuitem" onClick={() => { setTaskActionsMenu(null); void openTaskProgress(task); }}>Review progress</button>
-            <button type="button" role="menuitem" onClick={() => { setTaskActionsMenu(null); void openTaskWorkLogbook(task); }}>Work history</button>
-            {task.is_allotted ? <button type="button" role="menuitem" onClick={() => { setTaskActionsMenu(null); void openChecklist(task); }}>View checklist</button> : null}
+            <button type="button" role="menuitem" className="daily-task-progress-trigger" aria-label={`Review progress for ${task.task}`} title="Review task progress" onClick={() => { setWorkAllottedActionsMenu(null); void openTaskProgress(task); }}><DailyTaskInfoIcon /></button>
+            <button type="button" role="menuitem" className="daily-task-logbook-trigger" onClick={() => { setWorkAllottedActionsMenu(null); void openTaskWorkLogbook(task); }}>Logs</button>
+            <button type="button" role="menuitem" onClick={() => { setWorkAllottedActionsMenu(null); void openChecklist(task); }}>View</button>
             {task.can_edit ? <>
-              <button type="button" role="menuitem" onClick={() => { setTaskActionsMenu(null); openTaskForm(task); }}>Edit task</button>
-              <button type="button" role="menuitem" onClick={() => { setTaskActionsMenu(null); void openEscalationForm(task); }}>Escalate</button>
-              {!task.is_allotted ? <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setTaskActionsMenu(null);
-                  void changeTaskStatus(task, task.status === 'closed' ? 'in_progress' : 'closed');
-                }}
-              >{task.status === 'closed' ? 'Reopen task' : 'Close task'}</button> : null}
+              <button type="button" role="menuitem" onClick={() => { setWorkAllottedActionsMenu(null); openTaskForm(task); }}>Edit</button>
+              <button type="button" role="menuitem" onClick={() => { setWorkAllottedActionsMenu(null); void openEscalationForm(task); }}>Escalate</button>
             </> : null}
           </div>,
           document.body

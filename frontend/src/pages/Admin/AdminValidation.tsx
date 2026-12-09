@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getAdminToken } from './api';
 import DailyTaskReferenceCombobox from '../Validation/DailyTaskReferenceCombobox';
@@ -126,15 +126,7 @@ const AdminValidation: React.FC = () => {
     if (!taskActionsMenu) return;
     const closeMenu = () => setTaskActionsMenu(null);
     const closeOnOutsideClick = (event: PointerEvent) => {
-      const target = event.target as Node;
-      const trigger = target instanceof Element
-        ? target.closest<HTMLElement>('[data-task-actions-trigger]')
-        : null;
-      if (
-        taskActionsMenuRef.current?.contains(target)
-        || trigger?.dataset.taskActionsTrigger === String(taskActionsMenu.taskId)
-      ) return;
-      closeMenu();
+      if (!taskActionsMenuRef.current?.contains(event.target as Node)) closeMenu();
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeMenu();
@@ -149,28 +141,6 @@ const AdminValidation: React.FC = () => {
       window.removeEventListener('scroll', closeMenu, true);
       window.removeEventListener('resize', closeMenu);
     };
-  }, [taskActionsMenu]);
-
-  useLayoutEffect(() => {
-    if (!taskActionsMenu || !taskActionsMenuRef.current) return;
-    const trigger = document.querySelector<HTMLElement>(
-      `[data-task-actions-trigger="${taskActionsMenu.taskId}"]`
-    );
-    if (!trigger) return;
-    const triggerRect = trigger.getBoundingClientRect();
-    const menuRect = taskActionsMenuRef.current.getBoundingClientRect();
-    const gap = 4;
-    const fitsBelow = triggerRect.bottom + menuRect.height + gap <= window.innerHeight - 8;
-    const top = fitsBelow
-      ? triggerRect.bottom + gap
-      : Math.max(8, triggerRect.top - menuRect.height - gap);
-    const left = Math.max(8, Math.min(
-      triggerRect.right - menuRect.width,
-      window.innerWidth - menuRect.width - 8
-    ));
-    if (top !== taskActionsMenu.top || left !== taskActionsMenu.left) {
-      setTaskActionsMenu({ ...taskActionsMenu, top, left });
-    }
   }, [taskActionsMenu]);
 
   useEffect(() => {
@@ -204,10 +174,12 @@ const AdminValidation: React.FC = () => {
       return;
     }
     const rect = button.getBoundingClientRect();
-    const menuWidth = 190;
+    const menuWidth = 180;
+    const menuHeight = 160;
+    const opensAbove = rect.bottom + menuHeight + 8 > window.innerHeight;
     setTaskActionsMenu({
       taskId,
-      top: rect.bottom + 4,
+      top: opensAbove ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
       left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
     });
   };
@@ -1070,11 +1042,22 @@ const AdminValidation: React.FC = () => {
                     <td className="admin-validation-activity-actions">
                       <button
                         type="button"
+                        className="admin-validation-logbook-button"
+                        aria-label={`Review progress for ${task.task}`}
+                        title="Review task progress"
+                        onClick={() => void openTaskProgress(task)}
+                      ><DailyTaskInfoIcon /></button>
+                      <button
+                        type="button"
+                        className="admin-validation-logbook-trigger"
+                        onClick={() => void openTaskWorkLogbook(task)}
+                      >Logs</button>
+                      <button
+                        type="button"
                         className="admin-validation-actions-trigger"
                         aria-label={`Actions for ${task.task}`}
                         aria-haspopup="menu"
                         aria-expanded={taskActionsMenu?.taskId === task.id}
-                        data-task-actions-trigger={task.id}
                         title="Actions"
                         onClick={(event) => toggleTaskActionsMenu(task.id, event.currentTarget)}
                       >⋮</button>
@@ -1101,19 +1084,20 @@ const AdminValidation: React.FC = () => {
           >
             <button
               type="button"
+              className="admin-validation-logbook-trigger"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); openEdit(task); }}
-            >Edit task</button>
+            >Edit</button>
             <button
               type="button"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); void openTaskProgress(task); }}
-            >Review progress</button>
+            ><DailyTaskInfoIcon /></button>
             <button
               type="button"
               role="menuitem"
               onClick={() => { setTaskActionsMenu(null); void openTaskWorkLogbook(task); }}
-            >Work history</button>
+            >Logs</button>
             <button
               type="button"
               role="menuitem"
