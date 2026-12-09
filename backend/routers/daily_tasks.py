@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from inspect import iscoroutinefunction, signature
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile, is_zipfile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -260,6 +260,10 @@ def _serialize_task(task: DailyTask, db: Session, viewer_id: int | None = None) 
     attachments = db.query(DailyTaskAttachment).filter(
         DailyTaskAttachment.task_id == task.id
     ).order_by(DailyTaskAttachment.uploaded_at, DailyTaskAttachment.id).all()
+    closed_log = db.query(DailyTaskStatusLog).filter(
+        DailyTaskStatusLog.task_id == task.id,
+        DailyTaskStatusLog.to_status == "closed",
+    ).order_by(DailyTaskStatusLog.changed_at.desc(), DailyTaskStatusLog.id.desc()).first()
     task_reference = task.sr_id
     if validation_check:
         task_reference = validation_check.validation_id or (
@@ -288,6 +292,7 @@ def _serialize_task(task: DailyTask, db: Session, viewer_id: int | None = None) 
         "is_escalated": task.is_escalated,
         "is_critical_incident": task.is_critical_incident,
         "task_date": task.task_date,
+        "closed_at": closed_log.changed_at.isoformat() if closed_log else None,
         "is_allotted": task.is_allotted,
         "checklist_workbook_id": workbook_id,
         "completed_checklist_items": completed_items,
@@ -347,7 +352,11 @@ def _serialize_task_activity_log(log: DailyTaskActivityLog) -> dict[str, object]
     }
 
 
-def _serialize_task_work_log(log: DailyTaskWorkLog, db: Session) -> dict[str, object]:
+def _serialize_task_work_log(
+    log: DailyTaskWorkLog,
+    db: Session,
+    viewer_id: int | None = None,
+) -> dict[str, object]:
     attachments = db.query(DailyTaskWorkLogAttachment).filter(
         DailyTaskWorkLogAttachment.work_log_id == log.id
     ).order_by(DailyTaskWorkLogAttachment.id).all()
@@ -357,6 +366,10 @@ def _serialize_task_work_log(log: DailyTaskWorkLog, db: Session) -> dict[str, ob
         "work_date": log.work_date.isoformat(),
         "note": log.note,
         "created_at": log.created_at.isoformat(),
+        "can_edit": (
+            viewer_id == log.user_id
+            and datetime.now(timezone.utc).replace(tzinfo=None) <= log.created_at + timedelta(days=3)
+        ),
         "attachments": [
             {
                 "id": attachment.id,
@@ -370,11 +383,15 @@ def _serialize_task_work_log(log: DailyTaskWorkLog, db: Session) -> dict[str, ob
     }
 
 
-def _task_work_logbook(task_id: int, db: Session) -> dict[str, object]:
+def _task_work_logbook(
+    task_id: int,
+    db: Session,
+    viewer_id: int | None = None,
+) -> dict[str, object]:
     logs = db.query(DailyTaskWorkLog).filter(
         DailyTaskWorkLog.task_id == task_id
     ).order_by(DailyTaskWorkLog.work_date.desc(), DailyTaskWorkLog.created_at.desc()).all()
-    return {"entries": [_serialize_task_work_log(log, db) for log in logs]}
+    return {"entries": [_serialize_task_work_log(log, db, viewer_id) for log in logs]}
 
 
 def _record_task_activity(
@@ -741,13 +758,20 @@ def _task_checklist(
     custom_items = db.query(DailyTaskCustomChecklistItem).filter(
         DailyTaskCustomChecklistItem.task_id == task.id
     ).order_by(DailyTaskCustomChecklistItem.id).all()
+    sheet_names = [
+        sheet.sheet_name
+        for sheet in db.query(DailyTaskChecklistSheet).filter(
+            DailyTaskChecklistSheet.workbook_id == workbook.id
+        ).order_by(DailyTaskChecklistSheet.id).all()
+    ]
+    for item in items + custom_items:
+        if item.sheet_name not in sheet_names:
+            sheet_names.append(item.sheet_name)
     documents_by_item: dict[int, list[DailyTaskChecklistDocument]] = {}
     for document in db.query(DailyTaskChecklistDocument).filter(
         DailyTaskChecklistDocument.task_id == task.id
     ).order_by(DailyTaskChecklistDocument.uploaded_at, DailyTaskChecklistDocument.id).all():
         documents_by_item.setdefault(document.checklist_item_id, []).append(document)
-    master_items = [item for item in items if item.sheet_name.casefold() == "master checklist"]
-    master_custom_items = [item for item in custom_items if item.sheet_name.casefold() == "master checklist"]
     validation_check = db.get(ValidationCheck, task.validation_check_id) if task.validation_check_id else None
     task_reference = task.sr_id
     if validation_check:
@@ -769,15 +793,15 @@ def _task_checklist(
                 ).first() is not None or task.user_id == viewer_id
             ),
         },
-        "sheets": ["Master Checklist", "Downloads"],
+        "sheets": sheet_names + ["Downloads"],
         "items": (
             [
                 _serialize_checklist_item(item, progress.get(item.id), documents_by_item.get(item.id))
-                for item in master_items
+                for item in items
             ]
             + [
                 _serialize_custom_checklist_item(item, documents_by_item.get(-item.id))
-                for item in master_custom_items
+                for item in custom_items
             ]
         ),
         "downloads": [
@@ -816,6 +840,23 @@ def _document_content_type(extension: str, contents: bytes) -> str | None:
     }
     if extension == ".pdf":
         return "application/pdf" if b"%PDF-" in contents[:1024] else None
+    if extension == ".doc":
+        return "application/msword" if contents.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") else None
+    if extension in {".docx", ".zip"}:
+        if not is_zipfile(BytesIO(contents)):
+            return None
+        if extension == ".zip":
+            return "application/zip"
+        try:
+            with ZipFile(BytesIO(contents)) as archive:
+                names = set(archive.namelist())
+        except BadZipFile:
+            return None
+        return (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            if "[Content_Types].xml" in names and "word/document.xml" in names
+            else None
+        )
     signature = signatures.get(extension)
     if not signature:
         return None
@@ -985,23 +1026,12 @@ def _task_work_log_attachment_type(extension: str, contents: bytes) -> str | Non
     return _document_content_type(extension, contents)
 
 
-async def _create_task_work_log(
-    task: DailyTask,
-    actor: TicketingUser,
-    work_date: date,
-    note: str,
+async def _prepare_task_work_log_files(
     files: list[UploadFile],
-    db: Session,
-) -> dict[str, object]:
-    cleaned_note = note.strip()
-    if len(cleaned_note) > 10000:
-        raise HTTPException(status_code=422, detail="A work log note must be 10,000 characters or fewer")
-    if work_date > date.today():
-        raise HTTPException(status_code=422, detail="A work log date cannot be in the future")
+) -> list[tuple[str, str, bytes]]:
     if len(files) > 10:
         raise HTTPException(status_code=422, detail="Attach no more than 10 files to a work log")
-
-    prepared_files: list[tuple[str, str, bytes]] = []
+    prepared_files = []
     for file in files:
         filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
         extension = Path(filename).suffix.casefold()
@@ -1014,14 +1044,16 @@ async def _create_task_work_log(
         if content_type is None:
             raise HTTPException(
                 status_code=400,
-                detail="Upload a valid text, shell script, PDF, or image file",
+                detail="Upload a valid text, shell script, PDF, image, Word document, or ZIP file",
             )
         prepared_files.append((filename, content_type, contents))
+    return prepared_files
 
-    if not cleaned_note and not prepared_files:
-        raise HTTPException(status_code=422, detail="Add a note or attach at least one file")
 
-    stored_files: list[tuple[str, str, str, bytes]] = []
+def _store_task_work_log_files(
+    prepared_files: list[tuple[str, str, bytes]],
+) -> list[tuple[str, str, str, bytes]]:
+    stored_files = []
     current_path: Path | None = None
     try:
         for filename, content_type, contents in prepared_files:
@@ -1037,6 +1069,33 @@ async def _create_task_work_log(
         for _, stored_filename, _, _ in stored_files:
             (TASK_WORK_LOG_DIR / stored_filename).unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Unable to store work log attachments") from error
+    return stored_files
+
+
+def _discard_task_work_log_files(stored_files: list[tuple[str, str, str, bytes]]) -> None:
+    for _, stored_filename, _, _ in stored_files:
+        (TASK_WORK_LOG_DIR / stored_filename).unlink(missing_ok=True)
+
+
+async def _create_task_work_log(
+    task: DailyTask,
+    actor: TicketingUser,
+    work_date: date,
+    note: str,
+    files: list[UploadFile],
+    db: Session,
+) -> dict[str, object]:
+    cleaned_note = note.strip()
+    if len(cleaned_note) > 10000:
+        raise HTTPException(status_code=422, detail="A work log note must be 10,000 characters or fewer")
+    if work_date > date.today():
+        raise HTTPException(status_code=422, detail="A work log date cannot be in the future")
+    prepared_files = await _prepare_task_work_log_files(files)
+
+    if not cleaned_note and not prepared_files:
+        raise HTTPException(status_code=422, detail="Add a note or attach at least one file")
+
+    stored_files = _store_task_work_log_files(prepared_files)
 
     work_log = DailyTaskWorkLog(
         task_id=task.id,
@@ -1071,10 +1130,9 @@ async def _create_task_work_log(
         db.refresh(work_log)
     except SQLAlchemyError as error:
         db.rollback()
-        for _, stored_filename, _, _ in stored_files:
-            (TASK_WORK_LOG_DIR / stored_filename).unlink(missing_ok=True)
+        _discard_task_work_log_files(stored_files)
         raise HTTPException(status_code=500, detail="Unable to save the work log") from error
-    return _serialize_task_work_log(work_log, db)
+    return _serialize_task_work_log(work_log, db, actor.id)
 
 
 def _task_work_log_attachment_or_404(
@@ -1439,7 +1497,7 @@ def get_my_task_work_logbook(
 ):
     user = _task_user(db, user_id, engineer_only=False)
     _task_for_user(db, task_id, user.id)
-    return _task_work_logbook(task_id, db)
+    return _task_work_logbook(task_id, db, user.id)
 
 
 @user_router.post("/{task_id}/work-logbook", status_code=201)
@@ -1455,6 +1513,105 @@ async def add_my_task_work_log(
     user = _task_user(db, user_id, engineer_only=False)
     task = _task_for_user(db, task_id, user.id, editable=True)
     return await _create_task_work_log(task, user, work_date, note, files, db)
+
+
+@user_router.patch("/{task_id}/work-logbook/{work_log_id}")
+@_audit_task_failures("Edit daily work log")
+async def update_my_task_work_log(
+    task_id: int,
+    work_log_id: int,
+    work_date: date = Form(...),
+    note: str = Form(""),
+    files: list[UploadFile] = File(default=[]),
+    remove_attachment_ids: list[int] = Form(default=[]),
+    user_id: int = Depends(require_ticketing_auth),
+    db: Session = Depends(get_db),
+):
+    user = _task_user(db, user_id, engineer_only=False)
+    task = _task_for_user(db, task_id, user.id)
+    work_log = db.query(DailyTaskWorkLog).filter(
+        DailyTaskWorkLog.id == work_log_id,
+        DailyTaskWorkLog.task_id == task.id,
+        DailyTaskWorkLog.user_id == user.id,
+    ).first()
+    if not work_log:
+        raise HTTPException(status_code=404, detail="Work log entry not found")
+    if datetime.now(timezone.utc).replace(tzinfo=None) > work_log.created_at + timedelta(days=3):
+        raise HTTPException(status_code=403, detail="Work logs can only be edited within 3 days of creation")
+    if work_date > date.today():
+        raise HTTPException(status_code=422, detail="A work log date cannot be in the future")
+    cleaned_note = note.strip()
+    if len(cleaned_note) > 10000:
+        raise HTTPException(status_code=422, detail="A work log note must be 10,000 characters or fewer")
+    existing_attachments = db.query(DailyTaskWorkLogAttachment).filter(
+        DailyTaskWorkLogAttachment.work_log_id == work_log.id
+    ).order_by(DailyTaskWorkLogAttachment.id).all()
+    existing_by_id = {attachment.id: attachment for attachment in existing_attachments}
+    requested_remove_ids = set(remove_attachment_ids)
+    if not requested_remove_ids.issubset(existing_by_id):
+        raise HTTPException(status_code=422, detail="One or more selected attachments are invalid")
+    remaining_attachments = [
+        attachment for attachment in existing_attachments
+        if attachment.id not in requested_remove_ids
+    ]
+    prepared_files = await _prepare_task_work_log_files(files)
+    if len(remaining_attachments) + len(prepared_files) > 10:
+        raise HTTPException(status_code=422, detail="A work log can have no more than 10 attachments")
+    if not cleaned_note and not remaining_attachments and not prepared_files:
+        raise HTTPException(status_code=422, detail="Add a note or attach at least one file")
+
+    stored_files = _store_task_work_log_files(prepared_files)
+    old_value = (
+        f"{work_log.work_date.isoformat()}\n{work_log.note}\n"
+        f"Attachments: {', '.join(attachment.filename for attachment in existing_attachments)}"
+    )
+    new_attachment_names = [
+        attachment.filename for attachment in remaining_attachments
+    ] + [filename for filename, _, _, _ in stored_files]
+    new_value = (
+        f"{work_date.isoformat()}\n{cleaned_note}\n"
+        f"Attachments: {', '.join(new_attachment_names)}"
+    )
+    work_log.work_date = work_date
+    work_log.note = cleaned_note
+    for attachment_id in requested_remove_ids:
+        db.delete(existing_by_id[attachment_id])
+    db.add_all(
+        DailyTaskWorkLogAttachment(
+            work_log_id=work_log.id,
+            filename=filename,
+            stored_filename=stored_filename,
+            content_type=content_type,
+            file_size=len(contents),
+        )
+        for filename, stored_filename, content_type, contents in stored_files
+    )
+    _record_task_activity(
+        task,
+        user.display_name,
+        "work_log_updated",
+        "Daily work log",
+        old_value,
+        new_value,
+        db,
+    )
+    try:
+        db.commit()
+        db.refresh(work_log)
+    except SQLAlchemyError as error:
+        db.rollback()
+        _discard_task_work_log_files(stored_files)
+        raise HTTPException(status_code=500, detail="Unable to update the work log") from error
+    for attachment_id in requested_remove_ids:
+        attachment_path = TASK_WORK_LOG_DIR / existing_by_id[attachment_id].stored_filename
+        try:
+            attachment_path.unlink(missing_ok=True)
+        except OSError as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Work log updated, but a removed attachment file could not be deleted",
+            ) from error
+    return _serialize_task_work_log(work_log, db, user.id)
 
 
 @user_router.get("/{task_id}/work-logbook/{work_log_id}/attachments/{attachment_id}")

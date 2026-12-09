@@ -123,7 +123,13 @@
 .daily-tasks-hero > strong { font-size: 20px; white-space: nowrap; }
 .daily-tasks-hero > strong span { font-size: 11px; font-weight: 400; }
 .daily-tasks-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
-.daily-tasks-summary article { display: grid; gap: 4px; min-height: 70px; padding: 13px 16px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
+.daily-tasks-summary article,
+.daily-tasks-summary > button { display: grid; gap: 4px; min-height: 70px; padding: 13px 16px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
+.daily-tasks-summary > button { width: 100%; color: inherit; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.daily-tasks-summary > button:hover,
+.daily-tasks-summary > button.active { border-color: rgba(237, 56, 51, .55); box-shadow: 0 4px 12px rgba(19, 32, 60, .08); }
+.daily-tasks-summary > button:hover { transform: translateY(-1px); }
+.daily-tasks-summary > button:focus-visible { outline: 2px solid #ed3833; outline-offset: 2px; }
 .daily-tasks-summary strong { color: #16213f; font-size: 20px; }
 .daily-tasks-summary span { color: #5f6f95; font-size: 11px; }
 .daily-tasks-controls { display: grid; grid-template-columns: minmax(0, 1fr) 145px auto; gap: 9px; margin-bottom: 14px; padding: 12px; border: 1px solid #e0e4ea; border-radius: 10px; background: #fff; }
@@ -983,8 +989,14 @@ body,
 .work-allotted-panel .daily-tasks-controls {
   grid-template-columns: minmax(0, 1fr) 145px auto;
 }
+.daily-tasks-summary.work-allotted-summary {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 
 @media (max-width: 720px) {
+  .daily-tasks-summary.work-allotted-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .daily-tasks-dashboard .daily-tasks-controls,
   .work-allotted-panel .daily-tasks-controls {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

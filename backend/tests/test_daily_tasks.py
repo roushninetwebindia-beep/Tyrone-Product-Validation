@@ -1,10 +1,11 @@
 import unittest
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from fastapi import HTTPException
 from fastapi import UploadFile
@@ -15,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base
-from models import DailyTask, DailyTaskAssignee, DailyTaskAttachment, DailyTaskDownload, DailyTaskWorkbook, DailyTaskWorkLogAttachment, TicketingUser, ValidationCheck
+from models import DailyTask, DailyTaskAssignee, DailyTaskAttachment, DailyTaskDownload, DailyTaskWorkbook, DailyTaskWorkLog, DailyTaskWorkLogAttachment, TicketingUser, ValidationCheck
 from routers.daily_tasks import (
     AdminDailyTaskCreate,
     AdminDailyTaskUpdate,
@@ -58,6 +59,7 @@ from routers.daily_tasks import (
     update_my_daily_task,
     upload_my_task_attachment,
     add_my_task_work_log,
+    update_my_task_work_log,
     upload_task_download,
 )
 
@@ -128,6 +130,7 @@ class DailyTaskApiTests(unittest.TestCase):
         self.assertEqual(created["priority"], "high")
         self.assertFalse(created["is_escalated"])
         self.assertFalse(created["is_allotted"])
+        self.assertIsNone(created["closed_at"])
         creation_history = get_my_task_status_logbook(created["id"], self.user.id, self.db)["entries"]
         self.assertTrue(any(
             entry["event_type"] == "task_created"
@@ -145,6 +148,7 @@ class DailyTaskApiTests(unittest.TestCase):
         )
         self.assertEqual(updated["status"], "closed")
         self.assertEqual(updated["remarks"], "Resolved and verified")
+        self.assertIsNotNone(updated["closed_at"])
         update_history = get_my_task_status_logbook(created["id"], self.user.id, self.db)["entries"]
         self.assertTrue(any(
             entry["event_type"] == "task_updated"
@@ -209,11 +213,20 @@ class DailyTaskApiTests(unittest.TestCase):
         with TemporaryDirectory() as work_dir, patch(
             "routers.daily_tasks.TASK_WORK_LOG_DIR", Path(work_dir)
         ):
+            zip_contents = BytesIO()
+            with ZipFile(zip_contents, "w") as archive:
+                archive.writestr("readme.txt", "Validation evidence")
+            docx_contents = BytesIO()
+            with ZipFile(docx_contents, "w") as archive:
+                archive.writestr("[Content_Types].xml", "<Types/>")
+                archive.writestr("word/document.xml", "<document/>")
             files_by_type = [
                 UploadFile(filename="notes.txt", file=BytesIO(b"Reviewed test results")),
                 UploadFile(filename="run.sh", file=BytesIO(b"#!/bin/sh\necho reviewed\n")),
                 UploadFile(filename="report.pdf", file=BytesIO(b"%PDF-1.7 validation")),
                 UploadFile(filename="evidence.png", file=BytesIO(b"\x89PNG\r\n\x1a\n")),
+                UploadFile(filename="evidence.zip", file=BytesIO(zip_contents.getvalue())),
+                UploadFile(filename="report.docx", file=BytesIO(docx_contents.getvalue())),
             ]
             for day in range(5):
                 asyncio.run(
@@ -236,11 +249,17 @@ class DailyTaskApiTests(unittest.TestCase):
             attachments = work_log[-1]["attachments"]
             self.assertEqual(
                 {attachment["filename"] for attachment in attachments},
-                {"notes.txt", "run.sh", "report.pdf", "evidence.png"},
+                {"notes.txt", "run.sh", "report.pdf", "evidence.png", "evidence.zip", "report.docx"},
             )
             self.assertEqual(
                 {attachment["content_type"] for attachment in attachments},
-                {"text/plain", "application/pdf", "image/png"},
+                {
+                    "text/plain",
+                    "application/pdf",
+                    "image/png",
+                    "application/zip",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                },
             )
             self.assertEqual(
                 sum(entry["event_type"] == "work_log_added"
@@ -266,6 +285,71 @@ class DailyTaskApiTests(unittest.TestCase):
             self.assertTrue(all(path.is_file() for path in stored_paths))
             admin_delete_daily_task(task["id"], self.db)
             self.assertTrue(all(not path.exists() for path in stored_paths))
+
+    def test_work_log_can_be_edited_for_three_days_from_creation_only_by_its_author(self):
+        task = create_my_daily_task(
+            DailyTaskCreate(
+                task="Complete validation report",
+                remarks="Validation report work started",
+                work_description=VALID_WORK_DESCRIPTION,
+                task_date=date.today().isoformat(),
+            ),
+            self.user.id,
+            self.db,
+        )
+        with TemporaryDirectory() as work_dir, patch("routers.daily_tasks.TASK_WORK_LOG_DIR", Path(work_dir)):
+            entry = asyncio.run(
+                add_my_task_work_log(
+                    task["id"],
+                    date.today(),
+                    "Initial progress note",
+                    [UploadFile(filename="old.txt", file=BytesIO(b"old attachment"))],
+                    self.user.id,
+                    self.db,
+                )
+            )
+            self.assertTrue(entry["can_edit"])
+            work_log = self.db.get(DailyTaskWorkLog, entry["id"])
+            old_attachment = self.db.query(DailyTaskWorkLogAttachment).filter_by(work_log_id=entry["id"]).one()
+            old_attachment_path = Path(work_dir) / old_attachment.stored_filename
+            work_log.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=2)
+            self.db.commit()
+
+            updated = asyncio.run(update_my_task_work_log(
+                task["id"],
+                entry["id"],
+                date.today() - timedelta(days=1),
+                "Updated progress note",
+                [UploadFile(filename="new.txt", file=BytesIO(b"new attachment"))],
+                [old_attachment.id],
+                self.user.id,
+                self.db,
+            ))
+            self.assertEqual(updated["note"], "Updated progress note")
+            self.assertTrue(updated["can_edit"])
+            self.assertEqual([attachment["filename"] for attachment in updated["attachments"]], ["new.txt"])
+            self.assertFalse(old_attachment_path.exists())
+            self.assertTrue((Path(work_dir) / self.db.query(DailyTaskWorkLogAttachment).one().stored_filename).is_file())
+            self.assertTrue(any(
+                event["event_type"] == "work_log_updated"
+                for event in get_my_task_status_logbook(task["id"], self.user.id, self.db)["entries"]
+            ))
+
+            work_log.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=3, seconds=1)
+            self.db.commit()
+            self.assertFalse(get_my_task_work_logbook(task["id"], self.user.id, self.db)["entries"][0]["can_edit"])
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(update_my_task_work_log(
+                    task["id"],
+                    entry["id"],
+                    date.today(),
+                    "Too late to edit",
+                    [],
+                    [],
+                    self.user.id,
+                    self.db,
+                ))
+            self.assertEqual(error.exception.status_code, 403)
 
     def test_critical_incidents_and_activity_logbook_track_user_and_admin_changes(self):
         created = create_my_daily_task(
@@ -666,14 +750,21 @@ class DailyTaskApiTests(unittest.TestCase):
         shared_checklist = get_my_task_checklist(created["id"], self.other_user.id, self.db)
         self.assertFalse(shared_checklist["task"]["can_edit"])
 
-    def test_checklist_only_exposes_master_checklist_and_downloads(self):
+    def test_checklist_exposes_all_imported_worksheets_and_downloads(self):
         source = Workbook()
         source.active.title = "Master Checklist"
-        source.active.append(["Category", "Subcategory", "Test Item", "Description"])
-        source.active.append(["System", "Basics", "Verify system", "Check basic system behavior"])
-        extra_sheet = source.create_sheet("IPMI-BMC")
-        extra_sheet.append(["Category", "Subcategory", "Test Item", "Description"])
-        extra_sheet.append(["BMC", "Power", "Verify remote power", "Check remote power control"])
+        sheet_names = [
+            "Master Checklist",
+            "IPMI-BMC",
+            "GPU-Addon",
+            "Cables-SFP",
+            "Storage-RAID",
+            "IO-PCIe",
+        ]
+        for sheet_name in sheet_names:
+            sheet = source[sheet_name] if sheet_name == "Master Checklist" else source.create_sheet(sheet_name)
+            sheet.append(["Category", "Subcategory", "Test Item", "Description"])
+            sheet.append([sheet_name, "Validation", f"Verify {sheet_name}", f"Check {sheet_name} coverage"])
         contents = BytesIO()
         source.save(contents)
         source.close()
@@ -688,10 +779,15 @@ class DailyTaskApiTests(unittest.TestCase):
         )
 
         checklist = get_my_task_checklist(task["id"], self.user.id, self.db)
-        self.assertEqual(checklist["sheets"], ["Master Checklist", "Downloads"])
-        self.assertEqual(len(checklist["items"]), 1)
+        expected_sheets = sheet_names + ["Downloads"]
+        self.assertEqual(checklist["sheets"], expected_sheets)
+        self.assertEqual(len(checklist["items"]), len(sheet_names))
         self.assertEqual(checklist["items"][0]["sheet_name"], "Master Checklist")
-        self.assertEqual(checklist["items"][0]["test_item"], "Verify system")
+        self.assertEqual(
+            {item["sheet_name"] for item in checklist["items"]},
+            set(sheet_names),
+        )
+        self.assertEqual(checklist["items"][0]["test_item"], "Verify Master Checklist")
         with self.assertRaises(HTTPException) as error:
             add_shared_task_checklist_sheet(
                 task["id"], ChecklistSheetCreate(sheet_name="Another tab"), self.db
@@ -735,7 +831,7 @@ class DailyTaskApiTests(unittest.TestCase):
         visible_private_row = next(item for item in admin_checklist["items"] if item["id"] == private_row["id"])
         self.assertTrue(visible_private_row["is_done"])
         self.assertEqual(visible_private_row["remarks"], "Link and throughput passed")
-        self.assertEqual(admin_checklist["sheets"], ["Master Checklist", "Downloads"])
+        self.assertEqual(admin_checklist["sheets"], expected_sheets)
         task_summary = list_my_daily_tasks(self.user.id, self.db)["tasks"][0]
         self.assertEqual(task_summary["total_checklist_items"], 2)
         self.assertEqual(task_summary["completed_checklist_items"], 1)

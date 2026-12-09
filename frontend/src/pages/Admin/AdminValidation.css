@@ -13,16 +13,24 @@
 .admin-validation-hero .admin-validation-import button { background: #fff; color: #087d70; }
 .admin-validation-import button:disabled { opacity: .45; cursor: default; }
 .admin-validation-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-.admin-validation-summary article { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); }
+.admin-validation-summary article,
+.admin-validation-summary-card { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); }
+.admin-validation-summary-card { width: 100%; color: var(--text-hi); text-align: left; font: inherit; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.admin-validation-summary-card:hover,
+.admin-validation-summary-card.active { border-color: rgba(237, 56, 51, .55); box-shadow: 0 4px 12px rgba(15, 23, 42, .08); }
+.admin-validation-summary-card:hover { transform: translateY(-1px); }
+.admin-validation-summary-card:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .admin-validation-summary-icon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 9px; font-size: 20px; font-weight: 700; }
 .admin-validation-summary-icon.total { background: #d9f7ed; color: #079b72; }
 .admin-validation-summary-icon.not-started { background: #eef2f7; color: #5f6f95; }
 .admin-validation-summary-icon.progress { background: #fff3c4; color: #c98500; }
 .admin-validation-summary-icon.blocked { background: #fee2e2; color: #991f1c; }
 .admin-validation-summary-icon.closed { background: #dcfce7; color: #16a34a; }
-.admin-validation-summary article div { display: grid; gap: 3px; }
+.admin-validation-summary article div,
+.admin-validation-summary-card div { display: grid; gap: 3px; }
 .admin-validation-summary strong { color: var(--text-hi); font-size: 18px; }
-.admin-validation-summary article div span { color: var(--text-mid); font-size: 10px; }
+.admin-validation-summary article div span,
+.admin-validation-summary-card div span { color: var(--text-mid); font-size: 10px; }
 .admin-validation-workflow { margin-bottom: 14px; padding: 14px 16px; border: 1px solid #cfe7df; border-radius: 9px; background: #f5fbf8; }
 .admin-validation-workflow > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .admin-validation-workflow h3 { color: var(--text-hi); font-size: 13px; }
@@ -42,6 +50,8 @@
 .admin-validation-message.error { background: rgba(237, 56, 51, .08); color: var(--red-dim); }
 .admin-validation-message.success { background: rgba(34, 197, 94, .1); color: #17603a; }
 .admin-validation-task-toolbar { position: relative; display: grid; grid-template-columns: minmax(180px, 1fr) 40px auto auto; gap: 8px; align-items: center; margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); }
+.admin-validation-task-toolbar--allotted { grid-template-columns: minmax(180px, 1fr) minmax(140px, .55fr) minmax(95px, .3fr) 40px auto auto; }
+.admin-validation-work-filter select { width: 100%; min-height: 36px; padding: 0 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-surface); color: var(--text-hi); font: 11px 'Inter', sans-serif; }
 .admin-validation-activity-search { display: block; margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); }
 .admin-validation-task-toolbar .admin-validation-activity-search { margin: 0; padding: 0; border: 0; }
 .admin-validation-activity-search input { width: 100%; min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-surface); color: var(--text-hi); font: 11px 'Inter', sans-serif; }
@@ -320,8 +330,10 @@
   .admin-validation-workflow ol { grid-template-columns: 1fr; }
   .admin-validation-workflow header button,
   .admin-validation-no-assignments button { width: 100%; }
-  .admin-validation-task-toolbar { grid-template-columns: 1fr 1fr; }
+  .admin-validation-task-toolbar,
+  .admin-validation-task-toolbar--allotted { grid-template-columns: 1fr 1fr; }
   .admin-validation-task-toolbar .admin-validation-activity-search { grid-column: 1 / -1; }
+  .admin-validation-task-toolbar--allotted .admin-validation-work-filter { grid-column: span 1; }
   .admin-validation-export,
   .admin-validation-refresh,
   .admin-validation-add-task { width: 100%; }

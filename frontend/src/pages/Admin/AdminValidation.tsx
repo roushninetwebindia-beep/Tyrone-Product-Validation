@@ -44,6 +44,14 @@ const autoCorrectText = (value: string) =>
     .replace(/([.!?]\s*)([a-z])/g, (_, separator: string, letter: string) => `${separator}${letter.toUpperCase()}`);
 
 const letterCount = (value: string) => value.match(/\p{L}/gu)?.length ?? 0;
+const taskDurationDays = (task: DailyTask, endAt: string | null) => {
+  if (!endAt) return null;
+  const start = new Date(`${task.task_date.slice(0, 10)}T00:00:00`).getTime();
+  const end = new Date(endAt).getTime();
+  return Number.isFinite(start) && Number.isFinite(end)
+    ? Math.max(0, Math.floor((end - start) / 86400000))
+    : null;
+};
 // const delayedTaskLabel = (task: DailyTask, now: number) => {
 //   if (task.status === 'closed') return null;
 //   const assignedAt = new Date(`${task.task_date}T00:00:00`).getTime();
@@ -84,6 +92,9 @@ const AdminValidation: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | DailyTaskPriority>('all');
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState('all');
+  const [escalatedOnly, setEscalatedOnly] = useState(false);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [taskSection, setTaskSection] = useState<'allotted' | 'daily' | 'critical' | 'escalated'>('allotted');
   const [loading, setLoading] = useState(true);
@@ -263,33 +274,67 @@ const AdminValidation: React.FC = () => {
         : task.is_allotted === (taskSection === 'allotted')
   ), [tasks, taskSection]);
 
-  const totals = useMemo(() => ({
-    total: sectionTasks.length,
-    notStarted: sectionTasks.filter((task) => task.status === 'not_started').length,
-    inProgress: sectionTasks.filter((task) => task.status === 'in_progress').length,
-    blocked: sectionTasks.filter((task) => task.status === 'blocked').length,
-    closed: sectionTasks.filter((task) => task.status === 'closed').length,
-  }), [sectionTasks]);
+  const workYears = useMemo(() => Array.from(new Set(
+    tasks.filter((task) => task.is_allotted)
+      .map((task) => task.task_date.slice(0, 4))
+      .filter((year) => /^\d{4}$/.test(year))
+  )).sort((a, b) => b.localeCompare(a)), [tasks]);
 
-  const visibleTasks = useMemo(() => {
+  const workScopeTasks = useMemo(() => sectionTasks.filter((task) => {
+    const matchesAssignee = assigneeFilter === 'all'
+      || task.assigned_users.some((user) => String(user.id) === assigneeFilter);
+    const matchesYear = yearFilter === 'all' || task.task_date.slice(0, 4) === yearFilter;
+    return matchesAssignee && matchesYear;
+  }), [sectionTasks, assigneeFilter, yearFilter]);
+
+  const filteredTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return sectionTasks.filter((task) => {
+    return (taskSection === 'allotted' ? workScopeTasks : sectionTasks).filter((task) => {
       const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
       const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
+      const matchesEscalation = !escalatedOnly || task.is_escalated;
       const matchesSearch = !query || [
         task.task, task.sr_id || '', String(task.validation_check_id || ''),
         task.validation_check?.test_item || '', task.validation_check?.description || '',
         task.user_name, task.user_email,
         task.mail_subject || task.client_details || '', task.work_description || '', task.remarks, task.task_date,
       ].some((value) => value.toLowerCase().includes(query));
-      return matchesStatus && matchesPriority && matchesSearch;
+      return matchesStatus && matchesPriority && matchesEscalation && matchesSearch;
     });
-  }, [sectionTasks, search, statusFilter, priorityFilter]);
+  }, [sectionTasks, workScopeTasks, taskSection, statusFilter, priorityFilter, escalatedOnly, search]);
+
+  const totals = useMemo(() => ({
+    total: filteredTasks.length,
+    notStarted: filteredTasks.filter((task) => task.status === 'not_started').length,
+    inProgress: filteredTasks.filter((task) => task.status === 'in_progress').length,
+    blocked: filteredTasks.filter((task) => task.status === 'blocked').length,
+    closed: filteredTasks.filter((task) => task.status === 'closed').length,
+    escalated: filteredTasks.filter((task) => task.is_escalated).length,
+  }), [filteredTasks]);
+
+  const averageDaysToClose = useMemo(() => {
+    const durations = filteredTasks
+      .filter((task) => task.status === 'closed')
+      .map((task) => taskDurationDays(task, task.closed_at))
+      .filter((days): days is number => days !== null);
+    return durations.length
+      ? (durations.reduce((total, days) => total + days, 0) / durations.length).toFixed(1)
+      : '—';
+  }, [filteredTasks]);
+
+  const visibleTasks = filteredTasks;
 
   const matchingAssignees = useMemo(() => {
     const query = assigneeSearch.trim().toLowerCase();
     return users.filter((user) => !query || `${user.display_name} ${user.email}`.toLowerCase().includes(query));
   }, [users, assigneeSearch]);
+
+  const applySummaryFilter = (status: 'all' | DailyTaskStatus, escalated = false) => {
+    setStatusFilter(status);
+    setPriorityFilter('all');
+    setEscalatedOnly(escalated);
+    document.getElementById('admin-daily-task-list-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const openCreate = (isCriticalIncident = false) => {
     setEditingTask(null);
@@ -692,7 +737,7 @@ const AdminValidation: React.FC = () => {
     }
   };
 
-  const checklistSheets = ['Master Checklist', 'Downloads'];
+  const checklistSheets = taskChecklist?.sheets ?? ['Master Checklist', 'Downloads'];
 
   const checklistView = taskChecklist ? (() => {
     const sheetItems = taskChecklist.items.filter((item) => item.sheet_name === checklistSheet);
@@ -831,26 +876,54 @@ const AdminValidation: React.FC = () => {
       </header>
 
       <nav className="admin-validation-task-tabs" aria-label="Task categories">
-        <button type="button" aria-pressed={taskSection === 'allotted'} className={taskSection === 'allotted' ? 'active' : ''} onClick={() => { setTaskSection('allotted'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+        <button type="button" aria-pressed={taskSection === 'allotted'} className={taskSection === 'allotted' ? 'active' : ''} onClick={() => { setTaskSection('allotted'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); setAssigneeFilter('all'); setYearFilter('all'); setEscalatedOnly(false); }}>
           <span aria-hidden="true">▣</span> Work Allotted <span>{tasks.filter((task) => task.is_allotted).length}</span>
         </button>
-        <button type="button" aria-pressed={taskSection === 'daily'} className={taskSection === 'daily' ? 'active' : ''} onClick={() => { setTaskSection('daily'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+        <button type="button" aria-pressed={taskSection === 'daily'} className={taskSection === 'daily' ? 'active' : ''} onClick={() => { setTaskSection('daily'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); setAssigneeFilter('all'); setYearFilter('all'); setEscalatedOnly(false); }}>
           <span aria-hidden="true">☑</span> Daily Tasks <span>{tasks.filter((task) => !task.is_allotted).length}</span>
         </button>
-        <button type="button" aria-pressed={taskSection === 'critical'} className={taskSection === 'critical' ? 'active' : ''} onClick={() => { setTaskSection('critical'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+        <button type="button" aria-pressed={taskSection === 'critical'} className={taskSection === 'critical' ? 'active' : ''} onClick={() => { setTaskSection('critical'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); setAssigneeFilter('all'); setYearFilter('all'); setEscalatedOnly(false); }}>
           <span aria-hidden="true">!</span> Critical Incidents <span>{tasks.filter((task) => task.is_critical_incident).length}</span>
         </button>
-        <button type="button" aria-pressed={taskSection === 'escalated'} className={taskSection === 'escalated' ? 'active' : ''} onClick={() => { setTaskSection('escalated'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+        <button type="button" aria-pressed={taskSection === 'escalated'} className={taskSection === 'escalated' ? 'active' : ''} onClick={() => { setTaskSection('escalated'); setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); setAssigneeFilter('all'); setYearFilter('all'); setEscalatedOnly(false); }}>
           <span aria-hidden="true">↗</span> Escalated <span>{tasks.filter((task) => task.is_escalated).length}</span>
         </button>
       </nav>
 
       <div className="admin-validation-summary" aria-label={`${taskSection === 'allotted' ? 'Work allotted' : taskSection === 'critical' ? 'Critical incident' : taskSection === 'escalated' ? 'Escalated task' : 'Daily task'} totals`}>
-        <article><span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>{taskSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></div></article>
-        <article><span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{totals.notStarted}</strong><span>Not Started</span></div></article>
-        <article><span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div></article>
-        <article><span className="admin-validation-summary-icon blocked" aria-hidden="true">!</span><div><strong>{totals.blocked}</strong><span>Blocker</span></div></article>
-        <article><span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Completed</span></div></article>
+        {taskSection === 'allotted' ? <>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'all' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'all' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('all')}>
+            <span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>All work assigned</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'in_progress' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'in_progress' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('in_progress')}>
+            <span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'closed' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'closed' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('closed')}>
+            <span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Closed</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${escalatedOnly ? 'active' : ''}`} aria-pressed={escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('all', true)}>
+            <span className="admin-validation-summary-icon blocked" aria-hidden="true">↗</span><div><strong>{totals.escalated}</strong><span>Escalated</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'closed' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'closed' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('closed')}>
+            <span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{averageDaysToClose}</strong><span>Avg. days to close</span></div>
+          </button>
+        </> : <>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'all' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'all' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('all')}>
+            <span className="admin-validation-summary-icon total" aria-hidden="true">▤</span><div><strong>{totals.total}</strong><span>{taskSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'not_started' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'not_started' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('not_started')}>
+            <span className="admin-validation-summary-icon not-started" aria-hidden="true">◷</span><div><strong>{totals.notStarted}</strong><span>Not Started</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'in_progress' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'in_progress' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('in_progress')}>
+            <span className="admin-validation-summary-icon progress" aria-hidden="true">◷</span><div><strong>{totals.inProgress}</strong><span>WIP</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'blocked' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'blocked' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('blocked')}>
+            <span className="admin-validation-summary-icon blocked" aria-hidden="true">!</span><div><strong>{totals.blocked}</strong><span>Blocker</span></div>
+          </button>
+          <button type="button" className={`admin-validation-summary-card ${statusFilter === 'closed' && !escalatedOnly ? 'active' : ''}`} aria-pressed={statusFilter === 'closed' && !escalatedOnly} aria-controls="admin-daily-task-list-title" onClick={() => applySummaryFilter('closed')}>
+            <span className="admin-validation-summary-icon closed" aria-hidden="true">✓</span><div><strong>{totals.closed}</strong><span>Completed</span></div>
+          </button>
+        </>}
       </div>
 
       {error ? <div className="admin-validation-message error" role="alert">{error}</div> : null}
@@ -862,11 +935,27 @@ const AdminValidation: React.FC = () => {
         </div>
       ) : null}
 
-      <div className="admin-validation-task-toolbar">
+      <div className={`admin-validation-task-toolbar ${taskSection === 'allotted' ? 'admin-validation-task-toolbar--allotted' : ''}`}>
         <label className="admin-validation-activity-search">
           <span className="sr-only">Search daily tasks</span>
           <input type="search" placeholder="Search by user, V-ID, task, Mail Subject, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
+        {taskSection === 'allotted' ? <>
+          <label className="admin-validation-work-filter">
+            <span className="sr-only">Filter work by engineer</span>
+            <select aria-label="Filter work by engineer" value={assigneeFilter} onChange={(event) => setAssigneeFilter(event.target.value)}>
+              <option value="all">All engineers</option>
+              {users.map((user) => <option key={user.id} value={user.id}>{user.display_name}</option>)}
+            </select>
+          </label>
+          <label className="admin-validation-work-filter">
+            <span className="sr-only">Filter work by year</span>
+            <select aria-label="Filter work by year" value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}>
+              <option value="all">All years</option>
+              {workYears.map((year) => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>
+        </> : null}
         <div className="admin-validation-filter-menu" ref={filterMenuRef}>
           <button
             type="button"
@@ -882,15 +971,15 @@ const AdminValidation: React.FC = () => {
           </button>
           {filterPanelOpen ? (
             <div className="admin-validation-filter-panel">
-              <button type="button" className={statusFilter === 'all' && priorityFilter === 'all' ? 'active' : ''} onClick={() => { setStatusFilter('all'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>All</button>
-              <button type="button" className={statusFilter === 'not_started' ? 'active' : ''} onClick={() => { setStatusFilter('not_started'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Not Started</button>
-              <button type="button" className={statusFilter === 'in_progress' ? 'active' : ''} onClick={() => { setStatusFilter('in_progress'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>WIP</button>
-              <button type="button" className={statusFilter === 'blocked' ? 'active' : ''} onClick={() => { setStatusFilter('blocked'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Blocker</button>
-              <button type="button" className={statusFilter === 'closed' ? 'active' : ''} onClick={() => { setStatusFilter('closed'); setPriorityFilter('all'); setFilterPanelOpen(false); }}>Completed</button>
-              <button type="button" className={priorityFilter === 'low' ? 'active' : ''} onClick={() => { setPriorityFilter('low'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Low</button>
-              <button type="button" className={priorityFilter === 'medium' ? 'active' : ''} onClick={() => { setPriorityFilter('medium'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Medium</button>
-              <button type="button" className={priorityFilter === 'high' ? 'active' : ''} onClick={() => { setPriorityFilter('high'); setStatusFilter('all'); setFilterPanelOpen(false); }}>High</button>
-              <button type="button" className={priorityFilter === 'urgent' ? 'active' : ''} onClick={() => { setPriorityFilter('urgent'); setStatusFilter('all'); setFilterPanelOpen(false); }}>Urgent</button>
+              <button type="button" className={statusFilter === 'all' && priorityFilter === 'all' && !escalatedOnly ? 'active' : ''} onClick={() => { setStatusFilter('all'); setPriorityFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>{taskSection === 'allotted' ? 'All work assigned' : 'All'}</button>
+              <button type="button" className={statusFilter === 'not_started' && !escalatedOnly ? 'active' : ''} onClick={() => { setStatusFilter('not_started'); setPriorityFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>Not Started</button>
+              <button type="button" className={statusFilter === 'in_progress' && !escalatedOnly ? 'active' : ''} onClick={() => { setStatusFilter('in_progress'); setPriorityFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>WIP</button>
+              <button type="button" className={statusFilter === 'blocked' && !escalatedOnly ? 'active' : ''} onClick={() => { setStatusFilter('blocked'); setPriorityFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>Blocker</button>
+              <button type="button" className={statusFilter === 'closed' && !escalatedOnly ? 'active' : ''} onClick={() => { setStatusFilter('closed'); setPriorityFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>{taskSection === 'allotted' ? 'Closed' : 'Completed'}</button>
+              <button type="button" className={priorityFilter === 'low' ? 'active' : ''} onClick={() => { setPriorityFilter('low'); setStatusFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>Low</button>
+              <button type="button" className={priorityFilter === 'medium' ? 'active' : ''} onClick={() => { setPriorityFilter('medium'); setStatusFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>Medium</button>
+              <button type="button" className={priorityFilter === 'high' ? 'active' : ''} onClick={() => { setPriorityFilter('high'); setStatusFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>High</button>
+              <button type="button" className={priorityFilter === 'urgent' ? 'active' : ''} onClick={() => { setPriorityFilter('urgent'); setStatusFilter('all'); setEscalatedOnly(false); setFilterPanelOpen(false); }}>Urgent</button>
             </div>
           ) : null}
         </div>
@@ -918,10 +1007,10 @@ const AdminValidation: React.FC = () => {
           <table className="admin-validation-activity-table admin-daily-task-table">
             <thead><tr>
               <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Engineer</th><th scope="col">Priority</th><th scope="col">Critical Incident</th><th scope="col">Escalation</th>
-              <th scope="col">Mail Subject</th><th scope="col">Work Description</th><th scope="col">Remarks</th><th scope="col">Checklist</th><th scope="col">Status</th><th scope="col">Assigned Date</th><th scope="col">Actions</th>
+              <th scope="col">Mail Subject</th><th scope="col">Work Description</th><th scope="col">Remarks</th><th scope="col">Checklist</th><th scope="col">Status</th>{taskSection === 'allotted' ? <th scope="col">Days to close / elapsed</th> : null}<th scope="col">Assigned Date</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={13} className="admin-validation-empty">Loading daily tasks...</td></tr>
+              {loading ? <tr><td colSpan={taskSection === 'allotted' ? 14 : 13} className="admin-validation-empty">Loading daily tasks...</td></tr>
                 : visibleTasks.length ? visibleTasks.map((task) => (
                   <tr key={task.id}>
                     <td>{task.sr_id || task.validation_check?.validation_id || '—'}</td>
@@ -943,9 +1032,12 @@ const AdminValidation: React.FC = () => {
                     <td className="admin-validation-activity-remarks">{task.remarks || '—'}</td>
                     <td>{task.total_checklist_items ? `${task.completed_checklist_items}/${task.total_checklist_items} done` : '—'}</td>
                     <td>
-                      <span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{DAILY_TASK_STATUS_LABELS[task.status]}</span>
+                      <span className={`admin-validation-activity-status ${task.status === 'closed' ? 'closed' : task.status === 'blocked' ? 'blocked' : task.status === 'not_started' ? 'not-started' : 'progress'}`}>{taskSection === 'allotted' && task.status === 'closed' ? 'Closed' : DAILY_TASK_STATUS_LABELS[task.status]}</span>
                       {/* {delayedTaskLabel(task, Date.now()) ? <span className="admin-validation-escalation-badge">! {delayedTaskLabel(task, Date.now())}</span> : null} */}
                     </td>
+                    {taskSection === 'allotted' ? <td>{task.status === 'closed'
+                      ? taskDurationDays(task, task.closed_at) === null ? '—' : `${taskDurationDays(task, task.closed_at)} days`
+                      : `${taskDurationDays(task, new Date().toISOString()) ?? 0} days elapsed`}</td> : null}
                     <td>{displayDate(task.task_date)}</td>
                     <td className="admin-validation-activity-actions">
                       <button
@@ -971,8 +1063,8 @@ const AdminValidation: React.FC = () => {
                       >⋮</button>
                     </td>
                   </tr>
-                )) : <tr><td colSpan={13} className="admin-validation-empty">
-                  {search || statusFilter !== 'all' ? 'No tasks match your filters.' : taskSection === 'allotted' ? 'No work has been allotted yet. Assign a task to an engineer to get started.' : taskSection === 'critical' ? 'No critical incidents have been reported.' : 'No daily tasks have been submitted yet.'}
+                )) : <tr><td colSpan={taskSection === 'allotted' ? 14 : 13} className="admin-validation-empty">
+                  {search || statusFilter !== 'all' || assigneeFilter !== 'all' || yearFilter !== 'all' ? 'No tasks match your filters.' : taskSection === 'allotted' ? 'No work has been allotted yet. Assign a task to an engineer to get started.' : taskSection === 'critical' ? 'No critical incidents have been reported.' : 'No daily tasks have been submitted yet.'}
                 </td></tr>}
             </tbody>
           </table>
@@ -1215,6 +1307,7 @@ const AdminValidation: React.FC = () => {
               error={workLogError}
               canAdd={false}
               onAdd={async () => undefined}
+              onUpdate={async () => undefined}
               onOpenAttachment={(entryId, attachmentId, filename) =>
                 void openWorkLogAttachment(workLogTask.id, entryId, attachmentId, filename)}
             />

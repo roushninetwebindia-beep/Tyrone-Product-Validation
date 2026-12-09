@@ -8,6 +8,13 @@ type Props = {
   error: string;
   canAdd: boolean;
   onAdd: (workDate: string, note: string, files: File[]) => Promise<void>;
+  onUpdate: (
+    entryId: number,
+    workDate: string,
+    note: string,
+    files: File[],
+    removeAttachmentIds: number[]
+  ) => Promise<void>;
   onOpenAttachment: (entryId: number, attachmentId: number, filename: string) => void;
 };
 
@@ -33,6 +40,7 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
   error,
   canAdd,
   onAdd,
+  onUpdate,
   onOpenAttachment,
 }) => {
   const [workDate, setWorkDate] = useState(localToday);
@@ -40,6 +48,16 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [editingEntry, setEditingEntry] = useState<{
+    id: number;
+    workDate: string;
+    note: string;
+    files: File[];
+    removeAttachmentIds: number[];
+  } | null>(null);
+  const [savingEditId, setSavingEditId] = useState<number | null>(null);
+  const [editError, setEditError] = useState('');
+  const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -52,6 +70,7 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
       setFiles([]);
       setWorkDate(localToday());
       if (fileInputRef.current) fileInputRef.current.value = '';
+      setActiveTab('history');
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : 'Unable to save the work log.');
     } finally {
@@ -59,10 +78,75 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
     }
   };
 
+  const saveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingEntry) return;
+    setSavingEditId(editingEntry.id);
+    setEditError('');
+    try {
+      await onUpdate(
+        editingEntry.id,
+        editingEntry.workDate,
+        editingEntry.note,
+        editingEntry.files,
+        editingEntry.removeAttachmentIds
+      );
+      setEditingEntry(null);
+    } catch (cause) {
+      setEditError(cause instanceof Error ? cause.message : 'Unable to update the work log.');
+    } finally {
+      setSavingEditId(null);
+    }
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!canAdd) return;
+    const nextTab = event.key === 'ArrowRight' || event.key === 'End'
+      ? 'history'
+      : event.key === 'ArrowLeft' || event.key === 'Home'
+        ? 'add'
+        : null;
+    if (!nextTab) return;
+    event.preventDefault();
+    setActiveTab(nextTab);
+    document.getElementById(`daily-task-work-log-${nextTab}-tab`)?.focus();
+  };
+
   return (
     <section className="daily-task-work-logbook" aria-label="Task work logbook">
+      <div className="daily-task-work-log-tabs" role="tablist" aria-label="Work log views" onKeyDown={handleTabKeyDown}>
+        {canAdd ? (
+          <button
+            type="button"
+            id="daily-task-work-log-add-tab"
+            className={activeTab === 'add' ? 'active' : ''}
+            role="tab"
+            tabIndex={activeTab === 'add' ? 0 : -1}
+            aria-selected={activeTab === 'add'}
+            aria-controls="daily-task-work-log-add-panel"
+            onClick={() => setActiveTab('add')}
+          >Add work log</button>
+        ) : null}
+        <button
+          type="button"
+          id="daily-task-work-log-history-tab"
+          className={activeTab === 'history' ? 'active' : ''}
+          role="tab"
+          tabIndex={activeTab === 'history' ? 0 : -1}
+          aria-selected={activeTab === 'history'}
+          aria-controls="daily-task-work-log-history-panel"
+          onClick={() => setActiveTab('history')}
+        >Work history <span>{entries.length}</span></button>
+      </div>
       {canAdd ? (
-        <form className="daily-task-work-log-form" onSubmit={(event) => void submit(event)}>
+        <form
+          id="daily-task-work-log-add-panel"
+          className="daily-task-work-log-form"
+          role="tabpanel"
+          aria-labelledby="daily-task-work-log-add-tab"
+          hidden={activeTab !== 'add'}
+          onSubmit={(event) => void submit(event)}
+        >
           <div className="daily-task-work-log-form-heading">
             <div>
               <span>DAILY UPDATE</span>
@@ -97,13 +181,13 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
               className="daily-task-work-log-file-input"
               type="file"
               multiple
-              accept=".txt,.sh,.log,.md,.csv,.json,.pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+              accept=".txt,.sh,.log,.md,.csv,.json,.pdf,.doc,.docx,.zip,.png,.jpg,.jpeg,.gif,.webp,.bmp"
               onChange={(event) => setFiles(Array.from(event.currentTarget.files || []))}
             />
             <div className="daily-task-work-log-upload-icon" aria-hidden="true">↑</div>
             <div className="daily-task-work-log-upload-copy">
               <strong>Attach files <small>(optional)</small></strong>
-              <small>PDF, images, text or shell scripts · up to 10 MB each</small>
+              <small>PDF, Word documents, ZIP, images or text · up to 10 MB each</small>
             </div>
             <div className="daily-task-work-log-browse">Browse files</div>
           </label>
@@ -129,13 +213,13 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
         </form>
       ) : null}
 
-      {error ? <p className="daily-task-work-log-error" role="alert">{error}</p> : null}
-      {loading ? <p className="daily-task-work-log-empty" role="status">Loading logbook...</p> : null}
-      {!loading && !error && !entries.length ? (
-        <p className="daily-task-work-log-empty">No work log entries yet. Add an entry for each day you work on this task.</p>
-      ) : null}
-      {!loading && entries.length ? (
-        <section className="daily-task-work-log-history" aria-label="Previous work log entries">
+      <div id="daily-task-work-log-history-panel" role="tabpanel" aria-labelledby="daily-task-work-log-history-tab" hidden={activeTab !== 'history'}>
+          {error ? <p className="daily-task-work-log-error" role="alert">{error}</p> : null}
+          {loading ? <p className="daily-task-work-log-empty" role="status">Loading logbook...</p> : null}
+          {!loading && !error && !entries.length ? (
+            <p className="daily-task-work-log-empty">No work log entries yet. Add an entry for each day you work on this task.</p>
+          ) : null}
+          {!loading && entries.length ? <section className="daily-task-work-log-history" aria-label="Previous work log entries">
           <header>
             <div>
               <strong>Work history</strong>
@@ -154,7 +238,121 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
                 </div>
               </div>
               {entry.note ? <p>{entry.note}</p> : null}
-              {entry.attachments.length ? (
+              {entry.can_edit ? (
+                editingEntry?.id === entry.id ? (
+                  <form className="daily-task-work-log-edit-form" onSubmit={(event) => void saveEdit(event)}>
+                    <label>
+                      Work date
+                      <input
+                        type="date"
+                        max={localToday()}
+                        required
+                        value={editingEntry.workDate}
+                        onChange={(event) => setEditingEntry({ ...editingEntry, workDate: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Progress notes
+                      <textarea
+                        rows={3}
+                        maxLength={10000}
+                        value={editingEntry.note}
+                        onChange={(event) => setEditingEntry({ ...editingEntry, note: event.target.value })}
+                      />
+                    </label>
+                    <fieldset className="daily-task-work-log-edit-attachments">
+                      <legend>Current attachments</legend>
+                      {entry.attachments.length ? (
+                        <ul>
+                          {entry.attachments.map((attachment) => {
+                            const markedForRemoval = editingEntry.removeAttachmentIds.includes(attachment.id);
+                            return (
+                              <li key={attachment.id} className={markedForRemoval ? 'is-removed' : ''}>
+                                <span>{attachment.filename}<small>{formatSize(attachment.file_size)}</small></span>
+                                <button
+                                  type="button"
+                                  disabled={savingEditId === entry.id}
+                                  onClick={() => onOpenAttachment(entry.id, attachment.id, attachment.filename)}
+                                >Download</button>
+                                <button
+                                  type="button"
+                                  disabled={savingEditId === entry.id}
+                                  onClick={() => setEditingEntry({
+                                    ...editingEntry,
+                                    removeAttachmentIds: markedForRemoval
+                                      ? editingEntry.removeAttachmentIds.filter((id) => id !== attachment.id)
+                                      : [...editingEntry.removeAttachmentIds, attachment.id],
+                                  })}
+                                >{markedForRemoval ? 'Keep' : 'Remove'}</button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : <p>No files attached to this entry.</p>}
+                    </fieldset>
+                    <label className="daily-task-work-log-edit-upload">
+                      Add files
+                      <input
+                        type="file"
+                        multiple
+                        accept=".txt,.sh,.log,.md,.csv,.json,.pdf,.doc,.docx,.zip,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                        onChange={(event) => {
+                          const addedFiles = Array.from(event.currentTarget.files || []);
+                          setEditingEntry({ ...editingEntry, files: [...editingEntry.files, ...addedFiles] });
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                      <small>PDF, Word documents, ZIP, images or text · up to 10 MB each</small>
+                    </label>
+                    {editingEntry.files.length ? (
+                      <ul className="daily-task-work-log-files">
+                        {editingEntry.files.map((file, index) => (
+                          <li key={`${file.name}-${file.lastModified}-${index}`}>
+                            <span>{file.name}<small>{formatSize(file.size)}</small></span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${file.name}`}
+                              disabled={savingEditId === entry.id}
+                              onClick={() => setEditingEntry({
+                                ...editingEntry,
+                                files: editingEntry.files.filter((_, fileIndex) => fileIndex !== index),
+                              })}
+                            >×</button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {editError ? <p className="daily-task-work-log-error" role="alert">{editError}</p> : null}
+                    <div className="daily-task-work-log-edit-actions">
+                      <button type="button" disabled={savingEditId === entry.id} onClick={() => { setEditingEntry(null); setEditError(''); }}>Cancel</button>
+                      <button
+                        type="submit"
+                        disabled={savingEditId === entry.id || (
+                          !editingEntry.note.trim()
+                          && !entry.attachments.some((attachment) => !editingEntry.removeAttachmentIds.includes(attachment.id))
+                          && !editingEntry.files.length
+                        )}
+                      >{savingEditId === entry.id ? 'Saving...' : 'Save changes'}</button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    className="daily-task-work-log-edit-trigger"
+                    type="button"
+                    onClick={() => {
+                      setEditingEntry({
+                        id: entry.id,
+                        workDate: entry.work_date.slice(0, 10),
+                        note: entry.note,
+                        files: [],
+                        removeAttachmentIds: [],
+                      });
+                      setEditError('');
+                    }}
+                  >Edit</button>
+                )
+              ) : null}
+              {entry.attachments.length && editingEntry?.id !== entry.id ? (
                 <ul className="daily-task-work-log-attachments">
                   {entry.attachments.map((attachment) => (
                     <li key={attachment.id}>
@@ -175,8 +373,8 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
             </li>
           ))}
           </ol>
-        </section>
-      ) : null}
+          </section> : null}
+      </div>
     </section>
   );
 };

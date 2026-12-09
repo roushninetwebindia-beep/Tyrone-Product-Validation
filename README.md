@@ -96,8 +96,9 @@ The admin `Validation` page is the daily Tasks Dashboard: it lists tasks from
 all users, provides status/search filters and XLSX export, and lets admins add
 tasks assigned to an active engineer, edit task details/status, or delete tasks.
 User-entered and admin-assigned tasks appear in the same dashboard. Admins can
-upload one shared `.xlsx` checklist (up to 10 MB); checklist worksheets must
-have a header named `Test Item` in column C, with checklist items below it.
+upload one shared `.xlsx` checklist (up to 10 MB); every worksheet with a header
+named `Test Item` in column C is imported as a checklist tab, with checklist
+items below it. Overview, Lists, Coverage, and Dashboard worksheets are ignored.
 Task cards are linked to the shared workbook version in use when the task is
 created or first opened. The dashboard shows checklist completion counts and
 lets admins view each task's saved row results and remarks. The admin does not

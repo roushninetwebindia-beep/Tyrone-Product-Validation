@@ -198,6 +198,7 @@ export const TicketingPortalPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DailyTaskStatus>('all');
   const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [escalatedOnly, setEscalatedOnly] = useState(false);
   const [assigneeFilterOpen, setAssigneeFilterOpen] = useState(false);
   const assigneeFilterRef = useRef<HTMLDivElement>(null);
   const [escalationTask, setEscalationTask] = useState<DailyTask | null>(null);
@@ -326,6 +327,7 @@ export const TicketingPortalPage: React.FC = () => {
     setSearch('');
     setStatusFilter('all');
     setAssigneeFilter('all');
+    setEscalatedOnly(false);
     if (window.matchMedia('(max-width: 768px)').matches) setSidebarOpen(false);
   };
 
@@ -563,6 +565,36 @@ export const TicketingPortalPage: React.FC = () => {
         b.work_date.localeCompare(a.work_date) || b.created_at.localeCompare(a.created_at)
       )
     );
+  };
+
+  const updateTaskWorkLog = async (
+    entryId: number,
+    workDate: string,
+    note: string,
+    files: File[],
+    removeAttachmentIds: number[]
+  ) => {
+    const token = window.localStorage.getItem(TICKETING_TOKEN_KEY);
+    if (!token) {
+      navigate('/login', { replace: true });
+      throw new Error('Your session expired. Sign in again to update a work log.');
+    }
+    if (!workLogTask) throw new Error('The task logbook is no longer open.');
+    const updated = await userDailyTasksApi.updateWorkLog(
+      token,
+      workLogTask.id,
+      entryId,
+      workDate,
+      note,
+      files,
+      removeAttachmentIds
+    );
+    setWorkLogEntries((current) =>
+      current.map((entry) => entry.id === updated.id ? updated : entry).sort((a, b) =>
+        b.work_date.localeCompare(a.work_date) || b.created_at.localeCompare(a.created_at)
+      )
+    );
+    setNotice('Work log updated.');
   };
 
   const openWorkLogAttachment = async (taskId: number, entryId: number, attachmentId: number, filename: string) => {
@@ -835,6 +867,7 @@ export const TicketingPortalPage: React.FC = () => {
   const matchesTaskFilters = (task: DailyTask) => {
     const query = search.trim().toLowerCase();
     const statusMatches = statusFilter === 'all' || task.status === statusFilter;
+    const escalationMatches = !escalatedOnly || task.is_escalated;
     const assigneeMatches = assigneeFilter === 'all'
       || (assigneeFilter === 'mine'
         ? task.assigned_users.some((assignee) => assignee.id === identity?.id)
@@ -844,7 +877,7 @@ export const TicketingPortalPage: React.FC = () => {
       task.validation_check?.test_item || '', task.validation_check?.description || '',
       task.client_details || '', task.remarks, task.user_name,
     ].some((value) => value.toLowerCase().includes(query));
-    return statusMatches && assigneeMatches && searchMatches;
+    return statusMatches && escalationMatches && assigneeMatches && searchMatches;
   };
   const assigneeOptions = useMemo(() => {
     const users = new Map<number, { id: number; display_name: string; email: string }>();
@@ -913,10 +946,16 @@ export const TicketingPortalPage: React.FC = () => {
     const query = escalationSearch.trim().toLowerCase();
     return !query || `${user.display_name} ${user.email}`.toLowerCase().includes(query);
   });
-  const inProgressCount = dashboardTasks.filter((task) => task.status === 'in_progress').length;
-  const blockedCount = dashboardTasks.filter((task) => task.status === 'blocked').length;
-  const closedCount = dashboardTasks.filter((task) => task.status === 'closed').length;
-  const sheetNames = ['Master Checklist', 'Downloads'];
+  const inProgressCount = visibleDashboardTasks.filter((task) => task.status === 'in_progress').length;
+  const blockedCount = visibleDashboardTasks.filter((task) => task.status === 'blocked').length;
+  const closedCount = visibleDashboardTasks.filter((task) => task.status === 'closed').length;
+  const applySummaryFilter = (status: 'all' | DailyTaskStatus, escalated = false) => {
+    setStatusFilter(status);
+    setEscalatedOnly(escalated);
+    const targetId = activeSection === 'allotted' ? 'work-allotted-task-list' : 'daily-task-list';
+    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const sheetNames = checklist?.sheets ?? ['Master Checklist', 'Downloads'];
   const visibleChecklistItems = checklist?.items.filter((item) => item.sheet_name === selectedSheet) || [];
 
   if (loading || !identity) {
@@ -999,14 +1038,31 @@ export const TicketingPortalPage: React.FC = () => {
               <p className="ticket-portal-email">Tasks assigned to you by your administrator.</p>
               {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
               {notice ? <div className="ticket-auth-message success" role="status">{notice}</div> : null}
+              <div className="daily-tasks-summary work-allotted-summary" aria-label="Filtered work allotted totals">
+                <button type="button" className={statusFilter === 'all' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'all' && !escalatedOnly} aria-controls="work-allotted-task-list" onClick={() => applySummaryFilter('all')}>
+                  <strong>{visibleAllottedTasks.length}</strong><span>All work assigned</span>
+                </button>
+                <button type="button" className={statusFilter === 'not_started' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'not_started' && !escalatedOnly} aria-controls="work-allotted-task-list" onClick={() => applySummaryFilter('not_started')}>
+                  <strong>{visibleAllottedTasks.filter((task) => task.status === 'not_started').length}</strong><span>Not started</span>
+                </button>
+                <button type="button" className={statusFilter === 'in_progress' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'in_progress' && !escalatedOnly} aria-controls="work-allotted-task-list" onClick={() => applySummaryFilter('in_progress')}>
+                  <strong>{visibleAllottedTasks.filter((task) => task.status === 'in_progress').length}</strong><span>WIP</span>
+                </button>
+                <button type="button" className={statusFilter === 'closed' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'closed' && !escalatedOnly} aria-controls="work-allotted-task-list" onClick={() => applySummaryFilter('closed')}>
+                  <strong>{visibleAllottedTasks.filter((task) => task.status === 'closed').length}</strong><span>Closed</span>
+                </button>
+                <button type="button" className={escalatedOnly ? 'active' : ''} aria-pressed={escalatedOnly} aria-controls="work-allotted-task-list" onClick={() => applySummaryFilter('all', true)}>
+                  <strong>{visibleAllottedTasks.filter((task) => task.is_escalated).length}</strong><span>Escalated</span>
+                </button>
+              </div>
               <div className="daily-tasks-controls">
                 <input type="search" aria-label="Search work allotted" placeholder="Search by Validation ID, task, client, or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
-                <select aria-label="Filter allotted work by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
+                <select aria-label="Filter allotted work by status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as 'all' | DailyTaskStatus); setEscalatedOnly(false); }}>
                   <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">WIP</option><option value="blocked">Blocker</option><option value="closed">Completed</option>
                 </select>
                 {renderAssigneeFilter()}
               </div>
-              <div className="work-allotted-table-wrap">
+              <div className="work-allotted-table-wrap" id="work-allotted-task-list">
                 <table className="work-allotted-table">
                   <thead><tr>
                     <th scope="col">SR-ID / Validation ID</th><th scope="col">Task Name</th><th scope="col">Mail Subject</th><th scope="col">Work Description</th>
@@ -1071,19 +1127,27 @@ export const TicketingPortalPage: React.FC = () => {
         <section className="daily-tasks-dashboard" aria-label={activeSection === 'critical' ? 'Critical incidents' : 'My daily tasks'}>
           <header className="daily-tasks-hero">
             <div><h2>{activeSection === 'critical' ? 'Critical Incidents' : 'My Daily Tasks'}</h2><p>{activeSection === 'critical' ? 'Capture urgent problems and attach supporting files.' : 'Track support tickets and update your daily progress.'}</p></div>
-            <strong>{dashboardTasks.length} <span>{activeSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></strong>
+            <strong>{visibleDashboardTasks.length} <span>{activeSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></strong>
           </header>
           <div className="daily-tasks-summary">
-            <article><strong>{dashboardTasks.length}</strong><span>{activeSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span></article>
-            <article><strong>{inProgressCount}</strong><span>In Progress</span></article>
-            <article><strong>{blockedCount}</strong><span>Blocker</span></article>
-            <article><strong>{closedCount}</strong><span>Closed</span></article>
+            <button type="button" className={statusFilter === 'all' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'all' && !escalatedOnly} aria-controls="daily-task-list" onClick={() => applySummaryFilter('all')}>
+              <strong>{visibleDashboardTasks.length}</strong><span>{activeSection === 'critical' ? 'Incidents' : 'Total Tasks'}</span>
+            </button>
+            <button type="button" className={statusFilter === 'in_progress' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'in_progress' && !escalatedOnly} aria-controls="daily-task-list" onClick={() => applySummaryFilter('in_progress')}>
+              <strong>{inProgressCount}</strong><span>In Progress</span>
+            </button>
+            <button type="button" className={statusFilter === 'blocked' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'blocked' && !escalatedOnly} aria-controls="daily-task-list" onClick={() => applySummaryFilter('blocked')}>
+              <strong>{blockedCount}</strong><span>Blocker</span>
+            </button>
+            <button type="button" className={statusFilter === 'closed' && !escalatedOnly ? 'active' : ''} aria-pressed={statusFilter === 'closed' && !escalatedOnly} aria-controls="daily-task-list" onClick={() => applySummaryFilter('closed')}>
+              <strong>{closedCount}</strong><span>Closed</span>
+            </button>
           </div>
           {error ? <div className="ticket-auth-message error" role="alert">{error}</div> : null}
           {notice ? <div className="ticket-auth-message success" role="status">{notice}</div> : null}
           <div className="daily-tasks-controls">
             <input type="search" aria-label="Search daily tasks" placeholder="Search by SR-ID or remarks..." value={search} onChange={(event) => setSearch(event.target.value)} />
-            <select aria-label="Filter tasks by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | DailyTaskStatus)}>
+            <select aria-label="Filter tasks by status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as 'all' | DailyTaskStatus); setEscalatedOnly(false); }}>
               <option value="all">All Status</option><option value="not_started">Not Started</option><option value="in_progress">In Progress</option><option value="blocked">Blocker</option><option value="closed">Closed</option>
             </select>
             {renderAssigneeFilter()}
@@ -1091,7 +1155,7 @@ export const TicketingPortalPage: React.FC = () => {
               {activeSection === 'critical' ? '+ Report Critical Incident' : '+ Add Daily Task'}
             </button>
           </div>
-          <div className="daily-task-list">
+          <div className="daily-task-list" id="daily-task-list">
             {tasksLoading ? <p className="daily-task-empty">{activeSection === 'critical' ? 'Loading critical incidents...' : 'Loading your daily tasks...'}</p> : visibleDashboardTasks.length ? visibleDashboardTasks.map((task) => (
               <article className="daily-task-card" key={task.id}>
                 <div className="daily-task-icon" aria-hidden="true">▤</div>
@@ -1391,6 +1455,7 @@ export const TicketingPortalPage: React.FC = () => {
               error={workLogError}
               canAdd={workLogTask.can_edit}
               onAdd={addTaskWorkLog}
+              onUpdate={updateTaskWorkLog}
               onOpenAttachment={(entryId, attachmentId, filename) =>
                 void openWorkLogAttachment(workLogTask.id, entryId, attachmentId, filename)}
             />

@@ -50,6 +50,7 @@ export type DailyTaskWorkLogEntry = {
   work_date: string;
   note: string;
   created_at: string;
+  can_edit: boolean;
   attachments: Array<{
     id: number;
     filename: string;
@@ -121,6 +122,7 @@ export type DailyTask = {
   is_escalated: boolean;
   is_critical_incident: boolean;
   task_date: string;
+  closed_at: string | null;
   is_allotted: boolean;
   checklist_workbook_id: number | null;
   completed_checklist_items: number;
@@ -273,6 +275,31 @@ const uploadTaskWorkLog = async (
   return data as DailyTaskWorkLogEntry;
 };
 
+const updateTaskWorkLog = async (
+  path: string,
+  token: string,
+  workDate: string,
+  note: string,
+  files: File[],
+  removeAttachmentIds: number[]
+): Promise<DailyTaskWorkLogEntry> => {
+  const form = new FormData();
+  form.append('work_date', workDate);
+  form.append('note', note);
+  files.forEach((file) => form.append('files', file));
+  removeAttachmentIds.forEach((id) => form.append('remove_attachment_ids', String(id)));
+  const response = await fetch(`${getApiUrl()}${path}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to update the work log.');
+  }
+  return data as DailyTaskWorkLogEntry;
+};
+
 const uploadTaskDownloadFile = async (
   path: string,
   token: string,
@@ -308,6 +335,22 @@ export const userDailyTasksApi = {
     request<{ entries: DailyTaskWorkLogEntry[] }>(`/daily-tasks/${id}/work-logbook`, token),
   addWorkLog: (token: string, id: number, workDate: string, note: string, files: File[]) =>
     uploadTaskWorkLog(`/daily-tasks/${id}/work-logbook`, token, workDate, note, files),
+  updateWorkLog: (
+    token: string,
+    taskId: number,
+    entryId: number,
+    workDate: string,
+    note: string,
+    files: File[],
+    removeAttachmentIds: number[]
+  ) => updateTaskWorkLog(
+    `/daily-tasks/${taskId}/work-logbook/${entryId}`,
+    token,
+    workDate,
+    note,
+    files,
+    removeAttachmentIds
+  ),
   openWorkLogAttachment: (token: string, taskId: number, entryId: number, attachmentId: number) =>
     fetchChecklistDocument(
       `/daily-tasks/${taskId}/work-logbook/${entryId}/attachments/${attachmentId}`,
