@@ -174,6 +174,7 @@
 .admin-daily-task-table td:nth-child(7) { width: 190px; min-width: 170px; max-width: 250px; }
 .admin-daily-task-table td:nth-child(8) { width: 260px; min-width: 230px; max-width: 320px; }
 .admin-daily-task-table .admin-validation-activity-remarks { width: 240px; min-width: 220px; max-width: 300px; }
+.admin-daily-task-table th:last-child { text-align: right; }
 .admin-validation-task-preview { display: -webkit-box; max-height: 4.2em; overflow: hidden; color: inherit; line-height: 1.4; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .admin-validation-activity-details { min-width: 220px; max-width: 340px; }
 .admin-validation-activity-details > span { display: block; margin-top: 4px; color: var(--text-lo); font-size: 10px; }
@@ -196,7 +197,7 @@
 .admin-validation-actions-trigger { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-surface); color: var(--text-mid); font-size: 20px; line-height: 1; cursor: pointer; }
 .admin-validation-actions-trigger:hover,
 .admin-validation-actions-trigger[aria-expanded='true'] { border-color: var(--blue); color: var(--text-hi); }
-.admin-validation-actions-menu { position: fixed; z-index: 2000; display: grid; min-width: 190px; padding: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-surface); box-shadow: 0 8px 22px rgba(19, 32, 60, .16); text-align: left; }
+.admin-validation-actions-menu { position: fixed; z-index: 2000; display: grid; width: min(190px, calc(100vw - 16px)); padding: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-surface); box-shadow: 0 8px 22px rgba(19, 32, 60, .16); text-align: left; }
 .admin-validation-actions-menu button { min-height: 34px; padding: 8px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--text-mid); font: 500 10px 'Inter', sans-serif; text-align: left; cursor: pointer; }
 .admin-validation-actions-menu button:hover,
 .admin-validation-actions-menu button:focus-visible { background: #f3f6fb; color: var(--text-hi); }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { getApiUrl } from '../../config';
@@ -334,6 +334,28 @@ export const TicketingPortalPage: React.FC = () => {
     };
   }, [taskActionsMenu]);
 
+  useLayoutEffect(() => {
+    if (!taskActionsMenu || !taskActionsMenuRef.current) return;
+    const trigger = document.querySelector<HTMLElement>(
+      `[data-task-actions-trigger="${taskActionsMenu.taskId}"]`
+    );
+    if (!trigger) return;
+    const triggerRect = trigger.getBoundingClientRect();
+    const menuRect = taskActionsMenuRef.current.getBoundingClientRect();
+    const gap = 4;
+    const fitsBelow = triggerRect.bottom + menuRect.height + gap <= window.innerHeight - 8;
+    const top = fitsBelow
+      ? triggerRect.bottom + gap
+      : Math.max(8, triggerRect.top - menuRect.height - gap);
+    const left = Math.max(8, Math.min(
+      triggerRect.right - menuRect.width,
+      window.innerWidth - menuRect.width - 8
+    ));
+    if (top !== taskActionsMenu.top || left !== taskActionsMenu.left) {
+      setTaskActionsMenu({ ...taskActionsMenu, top, left });
+    }
+  }, [taskActionsMenu]);
+
   useEffect(() => {
     if (!escalationPickerOpen) return undefined;
     const closeOnOutsideClick = (event: PointerEvent) => {
@@ -372,13 +394,9 @@ export const TicketingPortalPage: React.FC = () => {
     }
     const rect = button.getBoundingClientRect();
     const menuWidth = 196;
-    const menuHeight = 250;
-    const opensAbove = rect.bottom + menuHeight + 8 > window.innerHeight;
     setTaskActionsMenu({
       taskId,
-      top: opensAbove
-        ? Math.max(8, rect.top - menuHeight - 4)
-        : Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menuHeight - 8)),
+      top: rect.bottom + 4,
       left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
     });
   };
