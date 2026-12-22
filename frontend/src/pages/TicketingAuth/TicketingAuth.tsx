@@ -7,6 +7,7 @@ import DailyTaskAllottedWorkCombobox from '../Validation/DailyTaskAllottedWorkCo
 import DailyTaskNotifications from '../Validation/DailyTaskNotifications';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
+  DAILY_TASK_ATTACHMENT_ACCEPT,
   DAILY_TASK_PRIORITY_LABELS,
   DAILY_TASK_STATUS_LABELS,
   TICKETING_TOKEN_KEY,
@@ -1377,7 +1378,7 @@ export const TicketingPortalPage: React.FC = () => {
               <label>Mail Subject<input maxLength={5000} placeholder="Enter email subject line" value={draft.mail_subject || draft.client_details || ''} onChange={(event) => setDraft({ ...draft, mail_subject: event.target.value, client_details: event.target.value })} /></label>
               <label>Attachments (optional)<input
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                accept={DAILY_TASK_ATTACHMENT_ACCEPT}
                 multiple
                 onChange={(event) => setAttachmentFiles(Array.from(event.currentTarget.files || []))}
               /></label>
@@ -1645,7 +1646,7 @@ export const TicketingPortalPage: React.FC = () => {
                             <input
                               aria-label={`Attach documents for ${item.test_item}`}
                               type="file"
-                              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                              accept={DAILY_TASK_ATTACHMENT_ACCEPT}
                               multiple
                               disabled={!checklist.task.can_edit || checklistDocumentUploadingId === item.id}
                               onChange={(event) => {

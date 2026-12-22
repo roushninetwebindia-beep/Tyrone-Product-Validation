@@ -830,6 +830,14 @@ def _validate_checklist_item(task: DailyTask, item_id: int, db: Session) -> None
 
 
 def _document_content_type(extension: str, contents: bytes) -> str | None:
+    if extension in {".txt", ".sh", ".log", ".md", ".csv", ".json"}:
+        try:
+            text = contents.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        if "\x00" in text:
+            return None
+        return "application/json" if extension == ".json" else "text/csv" if extension == ".csv" else "text/plain"
     signatures = {
         ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
         ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
@@ -886,7 +894,10 @@ async def _save_checklist_document(
         raise HTTPException(status_code=413, detail="Documents must be 10 MB or smaller")
     content_type = _document_content_type(extension, contents)
     if content_type is None:
-        raise HTTPException(status_code=400, detail="Upload a valid PDF or image (PNG, JPG, GIF, WEBP, or BMP)")
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a valid text, shell script, PDF, image, Word document, or ZIP file",
+        )
 
     stored_filename = f"{uuid4().hex}{extension}"
     path = CHECKLIST_DOCUMENT_DIR / stored_filename
@@ -961,7 +972,10 @@ async def _save_task_attachment(
         raise HTTPException(status_code=413, detail="Attachments must be 10 MB or smaller")
     content_type = _document_content_type(extension, contents)
     if content_type is None:
-        raise HTTPException(status_code=400, detail="Upload a valid PDF or image (PNG, JPG, GIF, WEBP, or BMP)")
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a valid text, shell script, PDF, image, Word document, or ZIP file",
+        )
 
     stored_filename = f"{uuid4().hex}{extension}"
     path = TASK_ATTACHMENT_DIR / stored_filename

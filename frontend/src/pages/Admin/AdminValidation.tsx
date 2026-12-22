@@ -4,6 +4,7 @@ import { getAdminToken } from './api';
 import DailyTaskReferenceCombobox from '../Validation/DailyTaskReferenceCombobox';
 import {
   DAILY_TASK_CHECKLIST_RESULTS,
+  DAILY_TASK_ATTACHMENT_ACCEPT,
   DAILY_TASK_PRIORITY_LABELS,
   DAILY_TASK_STATUS_LABELS,
   adminDailyTasksApi,
@@ -1225,7 +1226,7 @@ const AdminValidation: React.FC = () => {
               <label>Mail Subject<input maxLength={5000} value={draft.mail_subject || draft.client_details || ''} onChange={(event) => setDraft({ ...draft, mail_subject: event.target.value, client_details: event.target.value })} onBlur={(event) => setDraft({ ...draft, mail_subject: autoCorrectText(event.target.value), client_details: autoCorrectText(event.target.value) })} placeholder="Enter email subject line" /></label>
               <label>Attachments (optional)<input
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                accept={DAILY_TASK_ATTACHMENT_ACCEPT}
                 multiple
                 onChange={(event) => setAttachmentFiles(Array.from(event.currentTarget.files || []))}
               /></label>

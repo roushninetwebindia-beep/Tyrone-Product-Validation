@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import type { DailyTaskWorkLogEntry } from './dailyTasksApi';
+import { DAILY_TASK_ATTACHMENT_ACCEPT, type DailyTaskWorkLogEntry } from './dailyTasksApi';
 import './DailyTaskWorkLogbook.css';
 
 type Props = {
@@ -181,7 +181,7 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
               className="daily-task-work-log-file-input"
               type="file"
               multiple
-              accept=".txt,.sh,.log,.md,.csv,.json,.pdf,.doc,.docx,.zip,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+              accept={DAILY_TASK_ATTACHMENT_ACCEPT}
               onChange={(event) => setFiles(Array.from(event.currentTarget.files || []))}
             />
             <div className="daily-task-work-log-upload-icon" aria-hidden="true">↑</div>
@@ -295,7 +295,7 @@ const DailyTaskWorkLogbook: React.FC<Props> = ({
                       <input
                         type="file"
                         multiple
-                        accept=".txt,.sh,.log,.md,.csv,.json,.pdf,.doc,.docx,.zip,.png,.jpg,.jpeg,.gif,.webp,.bmp"
+                        accept={DAILY_TASK_ATTACHMENT_ACCEPT}
                         onChange={(event) => {
                           const addedFiles = Array.from(event.currentTarget.files || []);
                           setEditingEntry({ ...editingEntry, files: [...editingEntry.files, ...addedFiles] });

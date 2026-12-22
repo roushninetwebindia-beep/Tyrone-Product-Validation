@@ -628,6 +628,32 @@ class DailyTaskApiTests(unittest.TestCase):
                 delete_my_task_attachment(created["id"], attachment["id"], self.user.id, self.db)
                 self.assertEqual(self.db.query(DailyTaskAttachment).count(), 0)
 
+    def test_task_attachment_supports_text_shell_and_zip_files(self):
+        created = create_my_daily_task(
+            DailyTaskCreate(task="Review evidence", remarks="Started review", work_description=VALID_WORK_DESCRIPTION),
+            self.user.id,
+            self.db,
+        )
+        zip_contents = BytesIO()
+        with ZipFile(zip_contents, "w") as archive:
+            archive.writestr("notes.txt", "Evidence")
+
+        with TemporaryDirectory() as directory:
+            with patch("routers.daily_tasks.TASK_ATTACHMENT_DIR", Path(directory)):
+                for filename, contents in (
+                    ("notes.txt", b"Validation notes"),
+                    ("run.sh", b"#!/bin/sh\necho validation\n"),
+                    ("evidence.zip", zip_contents.getvalue()),
+                ):
+                    asyncio.run(upload_my_task_attachment(
+                        created["id"],
+                        UploadFile(filename=filename, file=BytesIO(contents)),
+                        self.user.id,
+                        self.db,
+                    ))
+        filenames = {attachment.filename for attachment in self.db.query(DailyTaskAttachment).all()}
+        self.assertEqual(filenames, {"notes.txt", "run.sh", "evidence.zip"})
+
     def test_daily_task_requires_task_and_remarks(self):
         with self.assertRaises(ValueError):
             DailyTaskCreate(task="   ", remarks="required")

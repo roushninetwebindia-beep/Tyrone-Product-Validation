@@ -1,6 +1,8 @@
 import { getApiUrl } from '../../config';
 
 export const TICKETING_TOKEN_KEY = 'tyrone_ticketing_token';
+export const DAILY_TASK_ATTACHMENT_ACCEPT =
+  '.txt,.sh,.log,.md,.csv,.json,.pdf,.doc,.docx,.zip,.png,.jpg,.jpeg,.gif,.webp,.bmp';
 
 export type DailyTaskStatus = 'not_started' | 'in_progress' | 'blocked' | 'closed';
 export type DailyTaskPriority = 'low' | 'medium' | 'high' | 'urgent';
