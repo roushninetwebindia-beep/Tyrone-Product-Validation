@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, clearAdminToken, getAdminToken, getApiUrl, setAdminToken } from './api';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, clearAdminToken, getAdminToken, getApiUrl } from './api';
+import UserManagement from './UserManagement';
+import AdminValidation from './AdminValidation';
+import CommandReference from '../Validation/CommandReference';
+import DailyTaskNotifications from '../Validation/DailyTaskNotifications';
 //@ts-ignore
 import './Admin.css';
 
@@ -30,16 +35,22 @@ const resetTextareaHeight = (element: HTMLTextAreaElement) => {
   element.style.height = '';
 };
 
-const Admin: React.FC = () => {
+const Admin: React.FC<{ loginOnly?: boolean }> = ({ loginOnly = false }) => {
+  const navigate = useNavigate();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
-  const [loginUsername, setLoginUsername] = useState('admin');
+  const [adminProfile, setAdminProfile] = useState<{ username: string } | null>(null);
+  const [loginRole, setLoginRole] = useState<'admin' | 'user'>('admin');
+  const [loginIdentifier, setLoginIdentifier] = useState('admin');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [activeProductId, setActiveProductId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('info');
+  const [activeAdminModule, setActiveAdminModule] = useState<'products' | 'users' | 'validation' | 'commands'>('products');
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 900);
   const [activeCategory, setActiveCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -74,12 +85,50 @@ const Admin: React.FC = () => {
 
   const handleLogout = () => {
     clearAdminToken();
+    setAdminProfile(null);
     setIsAuthenticated(false);
     setAuthChecking(false);
     setActiveProductId(null);
     setProducts([]);
-    setLoginPassword('');
+    navigate('/login', { replace: true });
+  };
+
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoggingIn(true);
     setLoginError('');
+
+    try {
+      if (loginRole === 'admin') {
+        const result = await api.auth.login({ username: loginIdentifier.trim(), password: loginPassword });
+        window.localStorage.setItem('tyrone_admin_token', result.token);
+        setAdminProfile({ username: result.username });
+        setIsAuthenticated(true);
+        if (loginOnly) {
+          navigate('/admin', { replace: true });
+        } else {
+          setLoading(true);
+        }
+      } else {
+        const response = await fetch(`${getApiUrl()}/auth/users/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: loginIdentifier.trim(), password: loginPassword }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(typeof result.detail === 'string' ? result.detail : 'Login failed');
+        }
+        window.localStorage.setItem('tyrone_ticketing_token', result.token);
+        navigate('/ticketing', { replace: true });
+      }
+      setLoginPassword('');
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Login failed');
+    } finally {
+      setLoggingIn(false);
+      setAuthChecking(false);
+    }
   };
 
   const buildSnapshot = (
@@ -118,7 +167,6 @@ const Admin: React.FC = () => {
     } catch (e: any) {
       if (e.status === 401) {
         handleLogout();
-        setLoginError('Your admin session expired. Please log in again.');
         return;
       }
       showToast(e.message, 'error');
@@ -151,7 +199,6 @@ const Admin: React.FC = () => {
     } catch (e: any) {
       if (e.status === 401) {
         handleLogout();
-        setLoginError('Your admin session expired. Please log in again.');
         return;
       }
       showToast(e.message, 'error');
@@ -168,17 +215,28 @@ const Admin: React.FC = () => {
 
     api.auth
       .me()
-      .then(() => {
+      .then((profile) => {
+        setAdminProfile(profile);
         setIsAuthenticated(true);
       })
       .catch(() => {
         clearAdminToken();
+        setAdminProfile(null);
         setIsAuthenticated(false);
       })
       .finally(() => {
         setAuthChecking(false);
       });
   }, []);
+
+  useEffect(() => {
+    if (authChecking) return;
+    if (loginOnly && isAuthenticated) {
+      navigate('/admin', { replace: true });
+    } else if (!loginOnly && !isAuthenticated) {
+      navigate('/login', { replace: true });
+    }
+  }, [authChecking, isAuthenticated, loginOnly, navigate]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -216,10 +274,10 @@ const Admin: React.FC = () => {
 
   const categoryCounts = useMemo(
     () =>
-      PRODUCT_CATEGORIES.reduce<Record<string, number>>((acc, category) => {
-        acc[category] =
+      PRODUCT_CATEGORIES.reduce<Record<string, number>>((counts, category) => {
+        counts[category] =
           category === 'All' ? products.length : products.filter((product) => product.category === category).length;
-        return acc;
+        return counts;
       }, {}),
     [products]
   );
@@ -587,6 +645,15 @@ const Admin: React.FC = () => {
     return true;
   };
 
+  const handleSelectModule = async (module: 'products' | 'users' | 'validation' | 'commands') => {
+    if (module === activeAdminModule && !activeProductId) return;
+    const canLeave = await confirmBeforeLeavingEditor();
+    if (!canLeave) return;
+    setActiveProductId(null);
+    setActiveAdminModule(module);
+    if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
+  };
+
   const handleBackToProducts = async () => {
     const canLeave = await confirmBeforeLeavingEditor();
     if (!canLeave) return;
@@ -671,27 +738,6 @@ const Admin: React.FC = () => {
     }
   };
 
-  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setLoggingIn(true);
-    setLoginError('');
-
-    try {
-      const result = await api.auth.login({
-        username: loginUsername.trim(),
-        password: loginPassword,
-      });
-      setAdminToken(result.token);
-      setIsAuthenticated(true);
-      setLoginPassword('');
-    } catch (e: any) {
-      setLoginError(e.message || 'Login failed');
-    } finally {
-      setLoggingIn(false);
-      setAuthChecking(false);
-    }
-  };
-
   if (authChecking) {
     return (
       <div className="admin-shell">
@@ -703,44 +749,89 @@ const Admin: React.FC = () => {
     );
   }
 
+  if (loginOnly && isAuthenticated) {
+    return <div className="admin-shell"><div className="admin-loading">Opening Admin Panel...</div></div>;
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="admin-shell admin-auth-shell">
+        {loginOnly ? null : <div className="admin-loading">Redirecting to sign in...</div>}
+        {loginOnly ? (
         <div className="admin-auth-card">
           <div className="admin-auth-brand">
             <div className="admin-logo-mark">TV</div>
             <div>
-              <h1>Tyrone Admin Login</h1>
-              <p>Sign in to open the admin panel.</p>
+              <h1>{loginRole === 'admin' ? 'Tyrone Admin Login' : 'Tyrone User Login'}</h1>
+              <p>{loginRole === 'admin' ? 'Sign in to open the admin panel.' : 'Sign in to access your ticketing account.'}</p>
             </div>
           </div>
-
+          <div className="admin-auth-role-switch" role="group" aria-label="Sign-in role">
+            <button
+              type="button"
+              className={loginRole === 'admin' ? 'active' : ''}
+              aria-pressed={loginRole === 'admin'}
+              onClick={() => { setLoginRole('admin'); setLoginIdentifier('admin'); setLoginPassword(''); setLoginError(''); setShowLoginPassword(false); }}
+            >Admin</button>
+            <button
+              type="button"
+              className={loginRole === 'user' ? 'active' : ''}
+              aria-pressed={loginRole === 'user'}
+              onClick={() => { setLoginRole('user'); setLoginIdentifier(''); setLoginPassword(''); setLoginError(''); setShowLoginPassword(false); }}
+            >User</button>
+          </div>
           <form className="admin-auth-form" onSubmit={handleLogin}>
             <label className="admin-auth-label">
-              Username
+              {loginRole === 'admin' ? 'Username' : 'Email address'}
               <input
                 className="admin-auth-input"
-                value={loginUsername}
-                onChange={(e) => setLoginUsername(e.target.value)}
-                autoComplete="username"
+                type={loginRole === 'admin' ? 'text' : 'email'}
+                value={loginIdentifier}
+                onChange={(event) => setLoginIdentifier(event.target.value)}
+                autoComplete={loginRole === 'admin' ? 'username' : 'email'}
+                required
               />
             </label>
             <label className="admin-auth-label">
               Password
-              <input
-                className="admin-auth-input"
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                autoComplete="current-password"
-              />
+              <span className="admin-auth-password-wrap">
+                <input
+                  className="admin-auth-input"
+                  type={showLoginPassword ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(event) => setLoginPassword(event.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  className="admin-auth-password-toggle"
+                  type="button"
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showLoginPassword}
+                  onClick={() => setShowLoginPassword((visible) => !visible)}
+                >
+                  {showLoginPassword ? (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8" />
+                      <path d="M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 4.5 10 7-.4 1-1.3 2.3-2.6 3.5M6.2 6.2C3.9 7.7 2.5 9.8 2 12c1 2.5 4.8 7 10 7 1.4 0 2.6-.3 3.7-.8" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
+              </span>
             </label>
-            {loginError ? <div className="admin-auth-error">{loginError}</div> : null}
+            {loginError ? <div className="admin-auth-error" role="alert">{loginError}</div> : null}
             <button className="admin-auth-submit" type="submit" disabled={loggingIn}>
               {loggingIn ? 'Signing In...' : 'Login'}
             </button>
+            {loginRole === 'user' ? <Link className="admin-auth-forgot" to="/forgot-password">Forgot password?</Link> : null}
           </form>
         </div>
+        ) : null}
       </div>
     );
   }
@@ -759,6 +850,16 @@ const Admin: React.FC = () => {
   return (
     <div className="admin-shell">
       <header className="admin-header">
+        <button
+          type="button"
+          className="admin-sidebar-toggle"
+          aria-label={sidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={sidebarOpen}
+          aria-controls="admin-navigation"
+          onClick={() => setSidebarOpen((open) => !open)}
+        >
+          <span></span><span></span><span></span>
+        </button>
         <div className="admin-header-brand">
           <div className="admin-logo-mark">TV</div>
           <h1>
@@ -767,42 +868,93 @@ const Admin: React.FC = () => {
         </div>
         <div className="admin-header-right">
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div className="admin-status-dot" />
-            <span className="admin-status-text">Backend Connected</span>
+            {/* <div className="admin-status-dot" /> */}
+            {/* <span className="admin-status-text">Backend Connected</span> */}
           </div>
-          <button type="button" className="admin-view-btn" onClick={handleLogout}>
-            Logout
-          </button>
+          <DailyTaskNotifications
+            audience="admin"
+            token={getAdminToken()}
+            viewerKey={adminProfile?.username || 'admin'}
+            onSelectTask={() => { void handleSelectModule('validation'); }}
+          />
+          <details className="admin-profile-menu">
+            <summary className="admin-profile-trigger" aria-label="Open admin profile">
+              <span className="admin-profile-avatar">{adminProfile?.username.slice(0, 1).toUpperCase() || 'A'}</span>
+              <span>{adminProfile?.username || 'Admin'}</span>
+              <span className="admin-profile-chevron" aria-hidden="true"></span>
+            </summary>
+            <div className="admin-profile-panel">
+              <p className="admin-profile-eyebrow">PROFILE</p>
+              <strong>{adminProfile?.username || 'Admin'}</strong>
+              <span>Administrator</span>
+              <button type="button" onClick={handleLogout}>Log out</button>
+            </div>
+          </details>
           <a href="/" target="_blank" rel="noreferrer" className="admin-view-btn">
             View Site →
           </a>
         </div>
       </header>
 
-      <div className="admin-body">
-        <aside className="admin-sidebar">
+      <div className={`admin-body ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
+        <aside className={`admin-sidebar ${sidebarOpen ? 'is-open' : 'is-closed'}`} id="admin-navigation" aria-hidden={!sidebarOpen}>
           <div className="sidebar-top">
-            <div className="sidebar-title-text">Board Types</div>
-            <div className="sidebar-count">{products.length} PRODUCTS</div>
+            <div className="sidebar-title-text">Modules</div>
           </div>
-          <div className="sidebar-list sidebar-list-categories">
-            {PRODUCT_CATEGORIES.map((category) => (
-              <button
-                key={category}
-                type="button"
-                className={`sidebar-category-btn ${activeCategory === category ? 'active' : ''}`}
-                onClick={() => setActiveCategory(category)}
-              >
-                <span>{category}</span>
-                <span className="sidebar-category-count">{categoryCounts[category] ?? 0}</span>
-              </button>
-            ))}
+          <div className="sidebar-list sidebar-module-list">
+            <button
+              type="button"
+              className={`sidebar-module-btn ${activeAdminModule === 'products' ? 'active' : ''}`}
+              onClick={() => handleSelectModule('products')}
+            >
+              <span>All Products</span>
+              <span className="sidebar-category-count">{products.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-module-btn ${activeAdminModule === 'users' ? 'active' : ''}`}
+              onClick={() => handleSelectModule('users')}
+            >
+              <span>User Management</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-module-btn ${activeAdminModule === 'validation' ? 'active' : ''}`}
+              onClick={() => handleSelectModule('validation')}
+            >
+              <span>Validation</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-module-btn ${activeAdminModule === 'commands' ? 'active' : ''}`}
+              onClick={() => handleSelectModule('commands')}
+            >
+              <span>Command Reference</span> 
+            </button>
           </div>
         </aside>
 
         <main className="admin-main">
-          {!activeProductId ? (
+          {activeAdminModule === 'users' ? (
+            <UserManagement />
+          ) : null}
+          {activeAdminModule === 'validation' ? <AdminValidation /> : null}
+          {activeAdminModule === 'commands' ? <CommandReference mode="admin" /> : null}
+          {activeAdminModule === 'products' && !activeProductId ? (
             <section className="catalog-panel catalog-panel-full">
+              <nav className="catalog-category-nav" aria-label="Filter products by category">
+                {PRODUCT_CATEGORIES.map((category) => (  
+                  <button
+                    key={category}
+                    type="button"
+                    className={`catalog-category-btn ${activeCategory === category ? 'active' : ''}`}
+                    onClick={() => setActiveCategory(category)}
+                  >
+                    <span>{category}</span>
+                    <span className="catalog-category-count">{categoryCounts[category] ?? 0}</span>
+                  </button>
+                ))}
+              </nav>
               <div className="catalog-toolbar">
                 <div className="catalog-toolbar-copy">
                   <h2>Products</h2>

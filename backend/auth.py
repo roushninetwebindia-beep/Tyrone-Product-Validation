@@ -10,11 +10,15 @@ from typing import Optional
 from fastapi import Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app_config import load_local_env
 from models import AdminUser
 
-ADMIN_USERNAME = "admin"
-ADMIN_PASSWORD = "Netweb@123"
+load_local_env()
+
+ADMIN_USERNAME = os.getenv("ADMIN_BOOTSTRAP_USERNAME", "admin").strip() or "admin"
+ADMIN_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "Netweb@123")
 _TOKEN_STORE: dict[str, str] = {}
+_TICKETING_TOKEN_STORE: dict[str, int] = {}
 
 
 def hash_password(password: str, salt: Optional[bytes] = None) -> str:
@@ -57,17 +61,48 @@ def require_admin_auth(authorization: str | None = Header(default=None)) -> str:
     return username
 
 
+def issue_ticketing_token(user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    _TICKETING_TOKEN_STORE[token] = user_id
+    return token
+
+
+def require_ticketing_auth(authorization: str | None = Header(default=None)) -> int:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    token = authorization.split(" ", 1)[1].strip()
+    user_id = _TICKETING_TOKEN_STORE.get(token)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+    return user_id
+
+
+def revoke_ticketing_tokens(user_id: int) -> None:
+    revoked = [token for token, token_user_id in _TICKETING_TOKEN_STORE.items() if token_user_id == user_id]
+    for token in revoked:
+        del _TICKETING_TOKEN_STORE[token]
+
+
 def ensure_admin_user(db: Session) -> None:
     user = db.query(AdminUser).filter(AdminUser.username == ADMIN_USERNAME).first()
-    password_hash = hash_password(ADMIN_PASSWORD)
-
     if not user:
-        user = AdminUser(username=ADMIN_USERNAME, password_hash=password_hash, is_active=True)
+        user = AdminUser(
+            username=ADMIN_USERNAME,
+            password_hash=hash_password(ADMIN_PASSWORD),
+            is_active=True,
+        )
         db.add(user)
         db.commit()
         return
 
+    changed = False
     if not verify_password(ADMIN_PASSWORD, user.password_hash):
-        user.password_hash = password_hash
+        user.password_hash = hash_password(ADMIN_PASSWORD)
+        changed = True
+    if not user.is_active:
         user.is_active = True
+        changed = True
+    if changed:
         db.commit()

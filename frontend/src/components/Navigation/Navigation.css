@@ -55,6 +55,10 @@
   padding: 10px 0;
 }
 
+.nav-login {
+  margin-left: 24px;
+}
+
 .nav-link:hover {
   color: var(--color-accent-red);
 }
