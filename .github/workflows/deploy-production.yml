@@ -1,0 +1,30 @@
+
+name: Tyrone Production Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate production build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check frontend build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deployment pending
+        run: |
+          echo "Build successful."
+          echo "Production deployment access is not configured yet."
