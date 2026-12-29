@@ -38,25 +38,24 @@ class AdminAuthTests(unittest.TestCase):
         self.assertEqual(result["username"], "configured-admin")
         self.assertTrue(self.db.query(AdminUser).filter_by(username="configured-admin").one().is_active)
 
-    def test_bootstrap_credentials_repair_existing_admin_password_and_active_state(self):
+    def test_existing_admin_password_and_inactive_state_are_preserved(self):
         with patch("auth.ADMIN_USERNAME", "configured-admin"), patch(
             "auth.ADMIN_PASSWORD", "configured-password"
         ):
+            existing_hash = "invalid-old-hash"
             self.db.add(AdminUser(
                 username="configured-admin",
-                password_hash="invalid-old-hash",
+                password_hash=existing_hash,
                 is_active=False,
             ))
             self.db.commit()
 
             ensure_admin_user(self.db)
-            result = admin_login(
-                LoginBody(username="configured-admin", password="configured-password"),
-                self.db,
-            )
 
-        self.assertEqual(result["username"], "configured-admin")
-        self.assertTrue(self.db.query(AdminUser).filter_by(username="configured-admin").one().is_active)
+            user = self.db.query(AdminUser).filter_by(username="configured-admin").one()
+
+        self.assertEqual(user.password_hash, existing_hash)
+        self.assertFalse(user.is_active)
 
     def test_invalid_password_is_rejected(self):
         with patch("auth.ADMIN_USERNAME", "configured-admin"), patch(

@@ -87,22 +87,13 @@ def revoke_ticketing_tokens(user_id: int) -> None:
 
 def ensure_admin_user(db: Session) -> None:
     user = db.query(AdminUser).filter(AdminUser.username == ADMIN_USERNAME).first()
-    if not user:
-        user = AdminUser(
-            username=ADMIN_USERNAME,
-            password_hash=hash_password(ADMIN_PASSWORD),
-            is_active=True,
-        )
-        db.add(user)
-        db.commit()
+    if user:
         return
 
-    changed = False
-    if not verify_password(ADMIN_PASSWORD, user.password_hash):
-        user.password_hash = hash_password(ADMIN_PASSWORD)
-        changed = True
-    if not user.is_active:
-        user.is_active = True
-        changed = True
-    if changed:
-        db.commit()
+    user = AdminUser(
+        username=ADMIN_USERNAME,
+        password_hash=hash_password(ADMIN_PASSWORD),
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
